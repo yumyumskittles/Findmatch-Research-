@@ -21,7 +21,7 @@ internet). After that the browser caches them.
 - **Admin** accounts (developers / lost-and-found staff) also see Register Item and
   Evaluation, the score breakdown and the matching-mode selector.
 - An account is admin when its email is listed in `VITE_ADMIN_EMAILS` (see
-  `.env.example`). Without a `.env` file the admin email is `admin@findmatch.local`:
+  `.env.example`). Without a `.env` file the admin email is `bccresearchadmin@usjr.edu.ph`:
   create an account with that email and your own password to get admin access.
 - Local Mode keeps accounts in the browser with salted PBKDF2 password hashes.
   Firebase mode uses Firebase Authentication (enable Email/Password sign-in in the

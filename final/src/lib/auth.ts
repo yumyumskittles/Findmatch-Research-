@@ -19,7 +19,7 @@ export interface SessionUser {
 
 // Developer (admin) accounts: any account whose email is listed here.
 // Set VITE_ADMIN_EMAILS in .env as a comma-separated list.
-const ADMIN_EMAILS = String(import.meta.env.VITE_ADMIN_EMAILS || 'admin@findmatch.local')
+const ADMIN_EMAILS = String(import.meta.env.VITE_ADMIN_EMAILS || 'bccresearchadmin@usjr.edu.ph')
   .split(',')
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);
