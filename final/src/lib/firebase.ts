@@ -1,0 +1,37 @@
+import { initializeApp } from 'firebase/app';
+import { initializeFirestore, type Firestore } from 'firebase/firestore';
+
+// Values come from your .env file (see .env.example).
+// Without a .env file the app runs in Local Mode and keeps every record in
+// the browser's IndexedDB, so the prototype works with zero setup.
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
+
+export const isFirebaseConfigured =
+  Boolean(firebaseConfig.projectId) &&
+  Boolean(firebaseConfig.apiKey) &&
+  firebaseConfig.projectId !== 'your_project_id' &&
+  firebaseConfig.apiKey !== 'your_api_key';
+
+let firestoreInstance: Firestore | null = null;
+
+export function getFirestoreDb(): Firestore {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase is not configured. The app is running in Local Mode.');
+  }
+  if (!firestoreInstance) {
+    const app = initializeApp(firebaseConfig);
+    firestoreInstance = initializeFirestore(app, { ignoreUndefinedProperties: true });
+  }
+  return firestoreInstance;
+}
+
+export const storageModeLabel = isFirebaseConfigured
+  ? 'Firebase Firestore'
+  : 'Local Mode (browser IndexedDB)';

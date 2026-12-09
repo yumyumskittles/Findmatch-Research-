@@ -1,0 +1,273 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  runTransaction,
+  setDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import type { EvaluationQuery, FoundItem, SearchLogEntry, VerificationEvent } from '../types';
+import { getFirestoreDb, isFirebaseConfigured } from './firebase';
+
+// ---------------------------------------------------------------------------
+// Storage
+//   Firebase mode : Firestore collections foundItems, searchLogs, verifications, meta
+//   Local mode    : the same records kept in the browser's IndexedDB
+// ---------------------------------------------------------------------------
+const ITEMS = 'foundItems';
+const LOGS = 'searchLogs';
+const VERIFICATIONS = 'verifications';
+const EVAL_QUERIES = 'evalQueries';
+
+const LOCAL_DB = 'findmatch_local';
+const LOCAL_STORES = [ITEMS, LOGS, VERIFICATIONS, EVAL_QUERIES, 'meta'];
+
+function openLocalDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(LOCAL_DB, 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      for (const name of LOCAL_STORES) {
+        if (!db.objectStoreNames.contains(name)) {
+          db.createObjectStore(name, { keyPath: 'id' });
+        }
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Failed to open local database'));
+  });
+}
+
+async function localRequest<T>(
+  store: string,
+  mode: IDBTransactionMode,
+  fn: (s: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const db = await openLocalDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const req = fn(tx.objectStore(store));
+    let result: T;
+    req.onsuccess = () => {
+      result = req.result;
+    };
+    req.onerror = () => reject(req.error ?? new Error('Local database error'));
+    tx.oncomplete = () => {
+      db.close();
+      resolve(result);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Local database error'));
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error('Local database write was aborted'));
+    };
+  });
+}
+
+async function readAll<T>(name: string): Promise<T[]> {
+  if (isFirebaseConfigured) {
+    const snap = await getDocs(collection(getFirestoreDb(), name));
+    return snap.docs.map((d) => d.data() as T);
+  }
+  return localRequest<T[]>(name, 'readonly', (s) => s.getAll() as IDBRequest<T[]>);
+}
+
+async function writeOne<T extends { id: string }>(name: string, value: T): Promise<void> {
+  if (isFirebaseConfigured) {
+    await setDoc(doc(getFirestoreDb(), name, value.id), value);
+    return;
+  }
+  await localRequest(name, 'readwrite', (s) => s.put(value));
+}
+
+async function deleteOne(name: string, id: string): Promise<void> {
+  if (isFirebaseConfigured) {
+    await deleteDoc(doc(getFirestoreDb(), name, id));
+    return;
+  }
+  await localRequest(name, 'readwrite', (s) => s.delete(id));
+}
+
+async function clearAll(name: string): Promise<void> {
+  if (isFirebaseConfigured) {
+    const db = getFirestoreDb();
+    const snap = await getDocs(collection(db, name));
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const batch = writeBatch(db);
+      snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return;
+  }
+  await localRequest(name, 'readwrite', (s) => s.clear());
+}
+
+export async function getAllFoundItems(): Promise<FoundItem[]> {
+  const items = await readAll<FoundItem>(ITEMS);
+  return items.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export async function saveFoundItem(item: FoundItem): Promise<void> {
+  await writeOne(ITEMS, item);
+}
+
+export async function deleteFoundItem(id: string): Promise<void> {
+  await deleteOne(ITEMS, id);
+}
+
+export async function getNextItemId(): Promise<string> {
+  let next: number;
+  if (isFirebaseConfigured) {
+    const db = getFirestoreDb();
+    const counterRef = doc(db, 'meta', 'itemCounter');
+    next = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(counterRef);
+      const current = snap.exists() ? Number(snap.data().next) || 1 : 1;
+      tx.set(counterRef, { next: current + 1 });
+      return current;
+    });
+  } else {
+    const db = await openLocalDb();
+    next = await new Promise<number>((resolve, reject) => {
+      const tx = db.transaction(['meta', ITEMS], 'readwrite');
+      const meta = tx.objectStore('meta');
+      const itemsStore = tx.objectStore(ITEMS);
+      let value = 1;
+      const getReq = meta.get('itemCounter');
+      getReq.onsuccess = () => {
+        const stored = getReq.result as { id: string; next: number } | undefined;
+        value = stored ? Number(stored.next) || 1 : 1;
+        const keysReq = itemsStore.getAllKeys();
+        keysReq.onsuccess = () => {
+          const used = new Set((keysReq.result as string[]).map(String));
+          while (used.has(`FI-${String(value).padStart(3, '0')}`)) value++;
+          meta.put({ id: 'itemCounter', next: value + 1 });
+        };
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(value);
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error ?? new Error('Could not create a new item ID'));
+      };
+    });
+  }
+  return `FI-${String(next).padStart(3, '0')}`;
+}
+
+export async function getAllSearchLogs(): Promise<SearchLogEntry[]> {
+  const logs = await readAll<SearchLogEntry>(LOGS);
+  return logs.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export async function saveSearchLog(entry: SearchLogEntry): Promise<void> {
+  await writeOne(LOGS, entry);
+}
+
+export async function clearAllSearchLogs(): Promise<void> {
+  await clearAll(LOGS);
+}
+
+export async function saveVerificationEvent(event: VerificationEvent): Promise<void> {
+  await writeOne(VERIFICATIONS, event);
+}
+
+export async function getAllVerificationEvents(): Promise<VerificationEvent[]> {
+  const events = await readAll<VerificationEvent>(VERIFICATIONS);
+  return events.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export async function getAllEvaluationQueries(): Promise<EvaluationQuery[]> {
+  const queries = await readAll<EvaluationQuery>(EVAL_QUERIES);
+  return queries.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export async function saveEvaluationQuery(query: EvaluationQuery): Promise<void> {
+  await writeOne(EVAL_QUERIES, query);
+}
+
+export async function deleteEvaluationQuery(id: string): Promise<void> {
+  await deleteOne(EVAL_QUERIES, id);
+}
+
+export async function clearEvaluationQueries(): Promise<void> {
+  await clearAll(EVAL_QUERIES);
+}
+
+// ---------------------------------------------------------------------------
+// Score cache (always in the browser's IndexedDB). It only stores computed
+// embeddings/scores so repeat searches are instant and identical.
+// ---------------------------------------------------------------------------
+const CACHE_DB = 'findmatch_cache';
+const CACHE_STORE = 'cache';
+
+function openCacheDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(CACHE_DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(CACHE_STORE)) {
+        db.createObjectStore(CACHE_STORE, { keyPath: 'key' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Failed to open local cache'));
+  });
+}
+
+async function withCache<T>(
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const db = await openCacheDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CACHE_STORE, mode);
+    const req = fn(tx.objectStore(CACHE_STORE));
+    let result: T;
+    req.onsuccess = () => {
+      result = req.result;
+    };
+    req.onerror = () => reject(req.error ?? new Error('Local cache error'));
+    tx.oncomplete = () => {
+      db.close();
+      resolve(result);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Local cache error'));
+    };
+  });
+}
+
+export async function getCacheValue<T>(key: string): Promise<T | null> {
+  try {
+    const rec = await withCache<{ key: string; value: T } | undefined>('readonly', (s) =>
+      s.get(key),
+    );
+    return rec ? rec.value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCacheValue<T>(key: string, value: T): Promise<void> {
+  try {
+    await withCache('readwrite', (s) => s.put({ key, value }));
+  } catch {
+    // A full or blocked cache must never break a search.
+  }
+}
+
+export async function clearScoreCache(): Promise<void> {
+  try {
+    await withCache('readwrite', (s) => s.clear());
+  } catch {
+    // ignore
+  }
+}
