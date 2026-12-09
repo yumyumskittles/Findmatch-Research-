@@ -3,8 +3,7 @@ import {
   AlertCircle,
   BarChart3,
   Download,
-  FlaskConical,
-  ImagePlus,
+    ImagePlus,
   Loader2,
   Play,
   Plus,
@@ -25,7 +24,6 @@ import {
   runEvaluation,
   susAdjective,
 } from '../lib/evaluation';
-import { buildSampleEvaluationQueries } from '../lib/sampleData';
 import {
   ImageValidationError,
   INVALID_IMAGE_ERROR,
@@ -82,24 +80,6 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
       setNewExpected(items[0]?.id ?? '');
     }
   }, [items, newExpected]);
-
-  const handleGenerate = async () => {
-    setError(null);
-    if (!items.some((i) => i.sampleKey)) {
-      setError('Load the sample data first (Search or Register page), then generate the sample test queries.');
-      return;
-    }
-    setBusy('Building test photos with different lighting, angles and framing...');
-    try {
-      const generated = await buildSampleEvaluationQueries(items);
-      for (const q of generated) await saveEvaluationQuery(q);
-      await refreshQueries();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not build sample queries.');
-    } finally {
-      setBusy(null);
-    }
-  };
 
   const handleImage = async (file: File | null) => {
     setError(null);
@@ -238,9 +218,6 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
             Test Queries ({queries.length})
           </h2>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={handleGenerate} disabled={Boolean(busy)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[14px] bg-[#F3EEFB] text-[#6C5CE7] text-xs font-semibold hover:bg-[#E7DDF9] cursor-pointer disabled:opacity-60">
-              <FlaskConical className="w-3.5 h-3.5" /> Generate sample test queries
-            </button>
             <button type="button" onClick={async () => { if (window.confirm('Remove all test queries?')) { await clearEvaluationQueries(); await refreshQueries(); setRun(null); } }} disabled={Boolean(busy) || queries.length === 0} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[14px] text-[#E53935] text-xs font-semibold hover:bg-[#FEF2F2] cursor-pointer disabled:opacity-40">
               <Trash2 className="w-3.5 h-3.5" /> Clear all
             </button>
@@ -258,7 +235,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
 
         {queries.length === 0 ? (
           <p className="text-sm text-[#6B6B80]">
-            No test queries yet. Generate them from the sample data, or add your own photos below with the correct found item.
+            No test queries yet. Add query photos from your dataset below, each with the found item it really belongs to.
           </p>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

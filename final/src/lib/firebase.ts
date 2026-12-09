@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { initializeFirestore, type Firestore } from 'firebase/firestore';
 
 // Values come from your .env file (see .env.example).
@@ -19,15 +19,20 @@ export const isFirebaseConfigured =
   firebaseConfig.projectId !== 'your_project_id' &&
   firebaseConfig.apiKey !== 'your_api_key';
 
+let appInstance: FirebaseApp | null = null;
 let firestoreInstance: Firestore | null = null;
 
-export function getFirestoreDb(): Firestore {
+export function getFirebaseApp(): FirebaseApp {
   if (!isFirebaseConfigured) {
     throw new Error('Firebase is not configured. The app is running in Local Mode.');
   }
+  if (!appInstance) appInstance = initializeApp(firebaseConfig);
+  return appInstance;
+}
+
+export function getFirestoreDb(): Firestore {
   if (!firestoreInstance) {
-    const app = initializeApp(firebaseConfig);
-    firestoreInstance = initializeFirestore(app, { ignoreUndefinedProperties: true });
+    firestoreInstance = initializeFirestore(getFirebaseApp(), { ignoreUndefinedProperties: true });
   }
   return firestoreInstance;
 }

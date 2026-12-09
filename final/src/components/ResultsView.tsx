@@ -16,6 +16,7 @@ interface ResultsViewProps {
   onRequestVerification: (item: FoundItem, candidate: RankedCandidate) => Promise<void>;
   onDecisionLogged?: (candidate: RankedCandidate, decision: 'rejected' | 'undo') => void;
   onGoToSearch?: () => void;
+  showScoreDetails?: boolean;
 }
 
 export const ResultsView: React.FC<ResultsViewProps> = ({
@@ -23,6 +24,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onRequestVerification,
   onDecisionLogged,
   onGoToSearch,
+  showScoreDetails = false,
 }) => {
   const [showAll, setShowAll] = useState(false);
   const [requestingId, setRequestingId] = useState<string | null>(null);
@@ -110,11 +112,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           </h2>
         </div>
 
+        {showScoreDetails && (
         <div className="text-sm text-[#6B6B80] font-mono-tabular">
           Config: <span className="text-[#111111] font-medium">{searchResult.logEntry.config}</span>
           {' · '}
           α = <span className="text-[#111111] font-medium">{searchResult.alphaEffective.toFixed(2)}</span>
         </div>
+        )}
       </div>
 
       {/* Empty description note */}
@@ -153,7 +157,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
       {rankedCandidates.length === 0 ? (
         <div className="bg-white rounded-[24px] p-8 text-center text-[#6B6B80]">
-          The found-items database is currently empty. Add items on the Register Item page or load sample data first.
+          The found-items database is currently empty. Please check back after lost-and-found staff register found items.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
@@ -230,6 +234,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       </div>
 
                       {/* Score breakdown */}
+                      {showScoreDetails && (
                       <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-[#6B6B80] font-mono-tabular">
                         <span>
                           Image:{' '}
@@ -254,6 +259,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           </strong>
                         </span>
                       </div>
+                      )}
 
                       {/* Matching (teal) and conflicting (pink) feature pills */}
                       {(cand.matchingFeatures.length > 0 ||

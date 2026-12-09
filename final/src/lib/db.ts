@@ -21,11 +21,12 @@ const VERIFICATIONS = 'verifications';
 const EVAL_QUERIES = 'evalQueries';
 
 const LOCAL_DB = 'findmatch_local';
-const LOCAL_STORES = [ITEMS, LOGS, VERIFICATIONS, EVAL_QUERIES, 'meta'];
+const ACCOUNTS = 'accounts';
+const LOCAL_STORES = [ITEMS, LOGS, VERIFICATIONS, EVAL_QUERIES, ACCOUNTS, 'meta'];
 
 function openLocalDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(LOCAL_DB, 2);
+    const request = indexedDB.open(LOCAL_DB, 3);
     request.onupgradeneeded = () => {
       const db = request.result;
       for (const name of LOCAL_STORES) {
@@ -181,6 +182,25 @@ export async function saveVerificationEvent(event: VerificationEvent): Promise<v
 export async function getAllVerificationEvents(): Promise<VerificationEvent[]> {
   const events = await readAll<VerificationEvent>(VERIFICATIONS);
   return events.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export interface LocalAccountRecord {
+  id: string;
+  email: string;
+  salt: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
+export async function getLocalAccount(email: string): Promise<LocalAccountRecord | null> {
+  const rec = await localRequest<LocalAccountRecord | undefined>(ACCOUNTS, 'readonly', (s) =>
+    s.get(email) as IDBRequest<LocalAccountRecord | undefined>,
+  );
+  return rec ?? null;
+}
+
+export async function saveLocalAccount(rec: LocalAccountRecord): Promise<void> {
+  await localRequest(ACCOUNTS, 'readwrite', (s) => s.add(rec));
 }
 
 export async function getAllEvaluationQueries(): Promise<EvaluationQuery[]> {

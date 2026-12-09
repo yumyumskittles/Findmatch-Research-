@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import { LogOut, ShieldCheck, X } from 'lucide-react';
 import type { PageId } from '../types';
+import type { SessionUser } from '../lib/auth';
 
 interface NavbarProps {
   activePage: PageId;
@@ -8,9 +9,13 @@ interface NavbarProps {
   itemCount: number;
   resultsCount: number;
   storageLabel: string;
+  user: SessionUser;
+  onLogout: () => void;
 }
 
-const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
+export const ADMIN_PAGES: PageId[] = ['register', 'evaluation'];
+
+const ALL_NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'search', label: 'Search' },
   { id: 'register', label: 'Register Item' },
   { id: 'results', label: 'Results' },
@@ -24,8 +29,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   itemCount,
   resultsCount,
   storageLabel,
+  user,
+  onLogout,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const isAdmin = user.role === 'admin';
+  const NAV_ITEMS = ALL_NAV_ITEMS.filter((i) => isAdmin || !ADMIN_PAGES.includes(i.id));
 
   const handleSelect = (page: PageId) => {
     onNavigate(page);
@@ -110,8 +119,23 @@ export const Navbar: React.FC<NavbarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Minimal two-line hamburger icon */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: account + menu */}
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="hidden sm:flex items-center gap-2 text-xs text-[#6B6B80]" aria-label="Signed-in account">
+            {isAdmin && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#6C5CE7] text-white font-semibold">
+                <ShieldCheck className="w-3 h-3" /> Admin
+              </span>
+            )}
+            <span className="max-w-[160px] truncate" title={user.email}>{user.email}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#6C5CE7] hover:bg-white/70 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Log out
+          </button>
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -193,7 +217,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             <div className="pt-6 border-t border-[#6C5CE7]/15 text-xs text-[#6B6B80] space-y-1">
-              <p className="font-medium text-[#333333]">Thesis Prototype</p>
+              <p className="font-medium text-[#333333]">{user.email} ({isAdmin ? 'admin' : 'user'})</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onLogout();
+                }}
+                className="inline-flex items-center gap-1.5 py-1 text-[#6C5CE7] font-semibold cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Log out
+              </button>
               <p>{itemCount} found item(s) saved in the database.</p>
               <p>Storage: {storageLabel}</p>
             </div>

@@ -75,6 +75,7 @@ export interface VerificationEvent {
   finalScore: number;
   config: MatchConfig;
   searchLogId: string;
+  userEmail?: string;
 }
 
 export type MatchConfig = 'baseline' | 'image-only' | 'text-only' | 'combined';

@@ -14,12 +14,31 @@ Or in a terminal inside this folder:
 The first search or registration downloads the AI models once (about 100 MB, needs
 internet). After that the browser caches them.
 
+## Accounts
+- Everyone must log in. **Create account** on the login screen, then **Log in**.
+  **Log out** is at the top right (or in the menu on small screens).
+- **User** accounts (students) see Search, Results and About only.
+- **Admin** accounts (developers / lost-and-found staff) also see Register Item and
+  Evaluation, the score breakdown and the matching-mode selector.
+- An account is admin when its email is listed in `VITE_ADMIN_EMAILS` (see
+  `.env.example`). Without a `.env` file the admin email is `admin@findmatch.local`:
+  create an account with that email and your own password to get admin access.
+- Local Mode keeps accounts in the browser with salted PBKDF2 password hashes.
+  Firebase mode uses Firebase Authentication (enable Email/Password sign-in in the
+  Firebase console).
+
+## Dataset
+The app ships with no test data. Admins add the found items from your dataset on
+Register Item (single or bulk), and the lost-item query photos on Evaluation with
+"Add test query", choosing the found item each query really belongs to.
+
 ## Storage
 - **Local Mode (default):** with no `.env` file every record is kept in the browser
   (IndexedDB). Nothing to set up.
 - **Firebase mode:** copy `.env.example` to `.env`, paste your Firebase values
   (VITE_FIREBASE_*), create a Firestore database (test mode is fine) and restart.
   Collections: foundItems, searchLogs, verifications, evalQueries, meta.
+  Also enable Email/Password in Firebase Authentication.
 
 ## Pipeline (matches Chapter 3 of the paper)
 1. Preprocessing: JPG/PNG check (type + magic bytes), resize to 800 px, 3x3 Gaussian
@@ -35,11 +54,11 @@ internet). After that the browser caches them.
    Top-1, Top-5, MRR, 95% Wilson CI, McNemar's test, CSV export, SUS calculator.
 
 ## Pages
-- Search: upload photo + description, choose mode, see ranked candidates.
-- Register Item: staff intake, single or bulk, re-index, delete.
-- Results: last ranked list.
-- Evaluation: test queries (generate from sample data or add your own) and results.
-- About: how the method works.
+- Search (all): upload photo + description, see ranked candidates. Admins can switch mode.
+- Results (all): last ranked list.
+- About (all): how the method works.
+- Register Item (admin): staff intake, single or bulk, re-index, delete.
+- Evaluation (admin): test queries from your dataset, accuracy tables, SUS.
 
 ## Files
 - src/lib/imageProcessor.ts  preprocessing + baseline features
@@ -48,4 +67,5 @@ internet). After that the browser caches them.
 - src/lib/matcher.ts         search pipeline for the four configurations
 - src/lib/evaluation.ts      Top-1/Top-5/MRR, Wilson CI, McNemar, SUS
 - src/lib/db.ts              Firestore or local IndexedDB storage
+- src/lib/auth.ts            login, logout, user/admin roles
 - src/lib/textMarks.ts       finds stickers/scratches/logos in descriptions

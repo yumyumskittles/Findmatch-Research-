@@ -26,8 +26,6 @@ import { deleteFoundItem, saveFoundItem } from '../lib/db';
 interface RegisterPageProps {
   items: FoundItem[];
   onItemsChanged: () => Promise<void>;
-  onLoadSampleData: () => Promise<void>;
-  sampleLoadingText: string | null;
 }
 
 interface BulkDraftRow {
@@ -43,8 +41,6 @@ interface BulkDraftRow {
 export const RegisterPage: React.FC<RegisterPageProps> = ({
   items,
   onItemsChanged,
-  onLoadSampleData,
-  sampleLoadingText,
 }) => {
   const singleInputRef = useRef<HTMLInputElement>(null);
   const bulkInputRef = useRef<HTMLInputElement>(null);
@@ -251,24 +247,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onLoadSampleData}
-          disabled={Boolean(sampleLoadingText)}
-          className="inline-flex items-center gap-2 px-5 py-3 rounded-[16px] bg-white text-[#6C5CE7] text-sm font-semibold shadow-sm hover:bg-[#F3EEFB] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-        >
-          {sampleLoadingText ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>{sampleLoadingText}</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-4 h-4" />
-              <span>Load sample data</span>
-            </>
-          )}
-        </button>
+
       </div>
 
       {/* Single Item Form */}
@@ -661,7 +640,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
 
         {items.length === 0 ? (
           <div className="bg-white rounded-[24px] p-10 text-center text-[#6B6B80]">
-            No found items registered yet. Use the form above or click &ldquo;Load sample data&rdquo; to populate starter test items.
+            No found items registered yet. Use the form above to add found items.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

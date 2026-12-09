@@ -32,14 +32,13 @@ interface SearchPageProps {
   items: FoundItem[];
   matchConfig: MatchConfig;
   onMatchConfigChange: (config: MatchConfig) => void;
+  showModeSelector: boolean;
   alpha: number;
   latestResult: SearchExecutionResult | null;
   onSearchCompleted: (result: SearchExecutionResult) => void;
   onLogRecorded: () => Promise<void>;
   onRequestVerification: (item: FoundItem, candidate: RankedCandidate) => Promise<void>;
   onDecisionLogged: (candidate: RankedCandidate, decision: 'rejected' | 'undo') => void;
-  onLoadSampleData: () => Promise<void>;
-  sampleLoadingText: string | null;
 }
 
 const HOW_IT_WORKS_SLIDES = [
@@ -69,14 +68,13 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   items,
   matchConfig,
   onMatchConfigChange,
+  showModeSelector,
   alpha,
   latestResult,
   onSearchCompleted,
   onLogRecorded,
   onRequestVerification,
   onDecisionLogged,
-  onLoadSampleData,
-  sampleLoadingText,
 }) => {
   const uploadSectionRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -157,7 +155,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
 
     if (items.length === 0) {
       setApiError(
-        'No found items are currently in the database. Register an item or click "Load sample data" first.',
+        'No found items are in the database yet. Please check back after lost-and-found staff register found items.',
       );
       return;
     }
@@ -304,27 +302,6 @@ export const SearchPage: React.FC<SearchPageProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={onLoadSampleData}
-              disabled={Boolean(sampleLoadingText)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[14px] bg-[#F3EEFB] text-[#6C5CE7] text-xs font-semibold hover:bg-[#E7DDF9] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-            >
-              {sampleLoadingText ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>{sampleLoadingText}</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Load sample data</span>
-                </>
-              )}
-            </button>
-
-          </div>
         </div>
 
         <div className="grid grid-cols-1 min-[900px]:grid-cols-12 gap-6 items-stretch">
@@ -425,6 +402,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4">
+              {showModeSelector ? (
               <label className="text-xs text-[#6B6B80] flex items-center gap-2">
                 Mode:
                 <select
@@ -442,6 +420,9 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                 </select>
                 {matchConfig === 'combined' && <span>α = {alpha.toFixed(2)}</span>}
               </label>
+              ) : (
+                <span className="text-xs text-[#6B6B80]">Photo and description are compared together.</span>
+              )}
 
               <button
                 type="button"
@@ -503,6 +484,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
           searchResult={localResult}
           onRequestVerification={onRequestVerification}
           onDecisionLogged={onDecisionLogged}
+          showScoreDetails={showModeSelector}
         />
       )}
     </div>

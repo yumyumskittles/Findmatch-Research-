@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import type {
   FoundItem,
   MatchConfig,
@@ -8,25 +9,30 @@ import type {
 } from './types';
 import { getAllFoundItems, saveFoundItem, saveVerificationEvent } from './lib/db';
 import { storageModeLabel } from './lib/firebase';
-import { loadSampleFoundItems } from './lib/sampleData';
-import { Navbar } from './components/Navbar';
+import { signOut, watchSession, type SessionUser } from './lib/auth';
+import { Navbar, ADMIN_PAGES } from './components/Navbar';
 import { SearchPage } from './components/SearchPage';
 import { RegisterPage } from './components/RegisterPage';
 import { ResultsView } from './components/ResultsView';
 import { EvaluationPage } from './components/EvaluationPage';
 import { AboutPage } from './components/AboutPage';
+import { LoginPage } from './components/LoginPage';
 
 // Image and description are combined: 60% photo, 40% description.
 const ALPHA = 0.6;
 
 export default function App() {
+  const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
   const [activePage, setActivePage] = useState<PageId>('search');
   const [matchConfig, setMatchConfig] = useState<MatchConfig>('combined');
   const [items, setItems] = useState<FoundItem[]>([]);
   const [latestResult, setLatestResult] = useState<SearchExecutionResult | null>(null);
-  const [sampleLoadingText, setSampleLoadingText] = useState<string | null>(null);
-  const [sampleError, setSampleError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const isAdmin = user?.role === 'admin';
+  const page: PageId = !isAdmin && ADMIN_PAGES.includes(activePage) ? 'search' : activePage;
+
+  useEffect(() => watchSession(setUser), []);
 
   const refreshItems = useCallback(async () => {
     const loaded = await getAllFoundItems();
@@ -34,14 +40,25 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!user) return;
     refreshItems().catch((err) => {
-      setSampleError(
+      setLoadError(
         err instanceof Error
           ? `Could not load items from ${storageModeLabel}: ${err.message}`
           : `Could not load items from ${storageModeLabel}.`,
       );
     });
-  }, [refreshItems]);
+  }, [user, refreshItems]);
+
+  const handleLogout = async () => {
+    await signOut();
+    setUser(null);
+    setActivePage('search');
+    setLatestResult(null);
+    setMatchConfig('combined');
+    setItems([]);
+    setLoadError(null);
+  };
 
   const logDecision = (
     candidate: RankedCandidate,
@@ -57,8 +74,9 @@ export default function App() {
       finalScore: candidate.finalScore,
       config: latestResult.logEntry.config,
       searchLogId: latestResult.logEntry.id,
+      userEmail: user?.email,
     }).catch(() => {
-      // The decision itself already happened on screen; a failed log is not fatal.
+      // The decision already happened on screen; a failed log is not fatal.
     });
   };
 
@@ -83,31 +101,6 @@ export default function App() {
     });
   };
 
-  const handleLoadSampleData = async () => {
-    if (sampleLoadingText) return;
-    setSampleError(null);
-    setNotice(null);
-    setSampleLoadingText('Loading sample items (first run downloads the AI models)...');
-    try {
-      const current = await getAllFoundItems();
-      const { created, skipped } = await loadSampleFoundItems(current, (_cur, _tot, label) => {
-        setSampleLoadingText(label);
-      });
-      await refreshItems();
-      if (created.length === 0 && skipped > 0) {
-        setNotice('Sample items are already in the database.');
-      } else {
-        setNotice(`Added ${created.length} sample item(s).`);
-      }
-    } catch (err: unknown) {
-      setSampleError(
-        err instanceof Error ? err.message : 'Failed to load sample dataset.',
-      );
-    } finally {
-      setSampleLoadingText(null);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#9DB4D8] py-4 px-3 sm:py-8 sm:px-6 md:py-12 md:px-10">
       <div
@@ -116,75 +109,73 @@ export default function App() {
           background: 'linear-gradient(155deg, #F3EEFB 0%, #ECE6F8 100%)',
         }}
       >
-        <Navbar
-          activePage={activePage}
-          onNavigate={setActivePage}
-          itemCount={items.length}
-          resultsCount={latestResult?.rankedCandidates.length ?? 0}
-          storageLabel={storageModeLabel}
-        />
-
-        {sampleError && (
-          <div
-            role="alert"
-            className="mb-6 rounded-[18px] bg-[#FEF2F2] border border-[#E53935]/30 px-4 py-3 text-sm text-[#B91C1C]"
-          >
-            {sampleError}
+        {user === undefined && (
+          <div className="py-24 flex items-center justify-center text-[#6B6B80] gap-2" role="status">
+            <Loader2 className="w-5 h-5 animate-spin text-[#6C5CE7]" />
+            Loading...
           </div>
         )}
 
-        {notice && !sampleError && (
-          <div
-            role="status"
-            className="mb-6 rounded-[18px] bg-[#2EC4B6]/12 border border-[#2EC4B6]/30 px-4 py-3 text-sm text-[#0F766E] flex items-center justify-between gap-3"
-          >
-            <span>{notice}</span>
-            <button type="button" onClick={() => setNotice(null)} className="text-xs font-semibold cursor-pointer">
-              Dismiss
-            </button>
-          </div>
+        {user === null && <LoginPage onSignedIn={setUser} />}
+
+        {user && (
+          <>
+            <Navbar
+              activePage={page}
+              onNavigate={setActivePage}
+              itemCount={items.length}
+              resultsCount={latestResult?.rankedCandidates.length ?? 0}
+              storageLabel={storageModeLabel}
+              user={user}
+              onLogout={handleLogout}
+            />
+
+            {loadError && (
+              <div
+                role="alert"
+                className="mb-6 rounded-[18px] bg-[#FEF2F2] border border-[#E53935]/30 px-4 py-3 text-sm text-[#B91C1C]"
+              >
+                {loadError}
+              </div>
+            )}
+
+            <main>
+              {page === 'search' && (
+                <SearchPage
+                  items={items}
+                  matchConfig={matchConfig}
+                  onMatchConfigChange={setMatchConfig}
+                  showModeSelector={isAdmin}
+                  alpha={ALPHA}
+                  latestResult={latestResult}
+                  onSearchCompleted={setLatestResult}
+                  onLogRecorded={async () => {}}
+                  onRequestVerification={handleRequestVerification}
+                  onDecisionLogged={logDecision}
+                />
+              )}
+
+              {page === 'register' && isAdmin && (
+                <RegisterPage items={items} onItemsChanged={refreshItems} />
+              )}
+
+              {page === 'results' && (
+                <ResultsView
+                  key={latestResult?.logEntry.id ?? 'none'}
+                  searchResult={latestResult}
+                  onRequestVerification={handleRequestVerification}
+                  onDecisionLogged={logDecision}
+                  onGoToSearch={() => setActivePage('search')}
+                  showScoreDetails={isAdmin}
+                />
+              )}
+
+              {page === 'evaluation' && isAdmin && <EvaluationPage items={items} alpha={ALPHA} />}
+
+              {page === 'about' && <AboutPage storageLabel={storageModeLabel} />}
+            </main>
+          </>
         )}
-
-        <main>
-          {activePage === 'search' && (
-            <SearchPage
-              items={items}
-              matchConfig={matchConfig}
-              onMatchConfigChange={setMatchConfig}
-              alpha={ALPHA}
-              latestResult={latestResult}
-              onSearchCompleted={setLatestResult}
-              onLogRecorded={async () => {}}
-              onRequestVerification={handleRequestVerification}
-              onDecisionLogged={logDecision}
-              onLoadSampleData={handleLoadSampleData}
-              sampleLoadingText={sampleLoadingText}
-            />
-          )}
-
-          {activePage === 'register' && (
-            <RegisterPage
-              items={items}
-              onItemsChanged={refreshItems}
-              onLoadSampleData={handleLoadSampleData}
-              sampleLoadingText={sampleLoadingText}
-            />
-          )}
-
-          {activePage === 'results' && (
-            <ResultsView
-              key={latestResult?.logEntry.id ?? 'none'}
-              searchResult={latestResult}
-              onRequestVerification={handleRequestVerification}
-              onDecisionLogged={logDecision}
-              onGoToSearch={() => setActivePage('search')}
-            />
-          )}
-
-          {activePage === 'evaluation' && <EvaluationPage items={items} alpha={ALPHA} />}
-
-          {activePage === 'about' && <AboutPage storageLabel={storageModeLabel} />}
-        </main>
       </div>
     </div>
   );
