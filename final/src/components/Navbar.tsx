@@ -13,13 +13,14 @@ interface NavbarProps {
   onLogout: () => void;
 }
 
-export const ADMIN_PAGES: PageId[] = ['register', 'evaluation'];
+export const ADMIN_PAGES: PageId[] = ['register', 'evaluation', 'admin'];
 
 const ALL_NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'search', label: 'Search' },
   { id: 'register', label: 'Register Item' },
   { id: 'results', label: 'Results' },
   { id: 'evaluation', label: 'Evaluation' },
+  { id: 'admin', label: 'Admin' },
   { id: 'about', label: 'About' },
 ];
 

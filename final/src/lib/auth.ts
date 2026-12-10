@@ -7,8 +7,14 @@ import {
   signOut as firebaseSignOut,
   type Auth,
 } from 'firebase/auth';
-import { getFirebaseApp, isFirebaseConfigured } from './firebase';
-import { getLocalAccount, saveLocalAccount } from './db';
+import { getFirebaseApp, getSecondaryFirebaseApp, isFirebaseConfigured } from './firebase';
+import {
+  deleteAccount,
+  getAccount,
+  getAllAccounts,
+  saveAccount,
+  type AccountRecord,
+} from './db';
 
 export type Role = 'user' | 'admin';
 
@@ -36,9 +42,17 @@ const ADMIN_EMAILS = String(import.meta.env.VITE_ADMIN_EMAILS || 'bccresearchadm
 export const MIN_PASSWORD_LENGTH = 6;
 const SESSION_KEY = 'findmatch_session';
 
-export function roleForEmail(email: string): Role {
-  return ADMIN_EMAILS.includes(email.trim().toLowerCase()) ? 'admin' : 'user';
+/** Owner accounts come from VITE_ADMIN_EMAILS: always admin, cannot be removed. */
+export function isOwnerEmail(email: string): boolean {
+  return ADMIN_EMAILS.includes(email.trim().toLowerCase());
 }
+
+function roleFor(email: string, rec: AccountRecord | null): Role {
+  if (isOwnerEmail(email)) return 'admin';
+  return rec?.role === 'admin' ? 'admin' : 'user';
+}
+
+const REMOVED_MESSAGE = 'This account was removed by an admin.';
 
 export function validateCredentials(email: string, password: string): string | null {
   const e = email.trim();
@@ -49,9 +63,32 @@ export function validateCredentials(email: string, password: string): string | n
   return null;
 }
 
-function toSession(uid: string, email: string): SessionUser {
+function toSession(uid: string, email: string, rec: AccountRecord | null): SessionUser {
   const clean = email.trim().toLowerCase();
-  return { uid, email: clean, role: roleForEmail(clean) };
+  return { uid, email: clean, role: roleFor(clean, rec) };
+}
+
+async function newLocalAccount(email: string, password: string, role: Role, createdBy?: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const rec: AccountRecord = {
+    id: email,
+    email,
+    role,
+    salt: bytesToBase64(salt),
+    passwordHash: await hashPassword(password, salt),
+    createdAt: new Date().toISOString(),
+    createdBy,
+  };
+  await saveAccount(rec);
+  return rec;
+}
+
+async function ensureFirebaseProfile(email: string): Promise<AccountRecord> {
+  const existing = await getAccount(email);
+  if (existing) return existing;
+  const rec: AccountRecord = { id: email, email, role: 'user', createdAt: new Date().toISOString() };
+  await saveAccount(rec);
+  return rec;
 }
 
 let authInstance: Auth | null = null;
@@ -118,26 +155,23 @@ export async function signUp(email: string, password: string): Promise<SessionUs
 
   if (isFirebaseConfigured) {
     try {
+      const prior = await getAccount(clean);
+      if (prior?.removed) throw new Error(REMOVED_MESSAGE);
       const cred = await createUserWithEmailAndPassword(firebaseAuth(), clean, password);
-      return toSession(cred.user.uid, cred.user.email || clean);
+      const rec = await ensureFirebaseProfile(clean);
+      return toSession(cred.user.uid, clean, rec);
     } catch (err) {
+      if (err instanceof Error && err.message === REMOVED_MESSAGE) throw err;
       throw new Error(firebaseMessage(err));
     }
   }
 
-  if (await getLocalAccount(clean)) {
+  if (await getAccount(clean)) {
     throw new Error('An account with this email already exists. Please log in.');
   }
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  await saveLocalAccount({
-    id: clean,
-    email: clean,
-    salt: bytesToBase64(salt),
-    passwordHash: await hashPassword(password, salt),
-    createdAt: new Date().toISOString(),
-  });
+  const rec = await newLocalAccount(clean, password, 'user');
   localStorage.setItem(SESSION_KEY, clean);
-  return toSession(clean, clean);
+  return toSession(clean, clean, rec);
 }
 
 export async function signIn(email: string, password: string): Promise<SessionUser> {
@@ -147,18 +181,26 @@ export async function signIn(email: string, password: string): Promise<SessionUs
   if (isFirebaseConfigured) {
     try {
       const cred = await signInWithEmailAndPassword(firebaseAuth(), clean, password);
-      return toSession(cred.user.uid, cred.user.email || clean);
+      const rec = await ensureFirebaseProfile(clean);
+      if (rec.removed) {
+        await firebaseSignOut(firebaseAuth());
+        throw new Error(REMOVED_MESSAGE);
+      }
+      return toSession(cred.user.uid, clean, rec);
     } catch (err) {
+      if (err instanceof Error && err.message === REMOVED_MESSAGE) throw err;
       throw new Error(firebaseMessage(err));
     }
   }
 
-  const rec = await getLocalAccount(clean);
-  if (!rec) throw new Error('Incorrect email or password.');
+  const rec = await getAccount(clean);
+  if (!rec || rec.removed || !rec.salt || !rec.passwordHash) {
+    throw new Error('Incorrect email or password.');
+  }
   const hash = await hashPassword(password, base64ToBytes(rec.salt));
   if (hash !== rec.passwordHash) throw new Error('Incorrect email or password.');
   localStorage.setItem(SESSION_KEY, clean);
-  return toSession(clean, clean);
+  return toSession(clean, clean, rec);
 }
 
 export async function signInAsGuest(): Promise<SessionUser> {
@@ -191,9 +233,25 @@ export function watchSession(callback: (user: SessionUser | null) => void): () =
   }
   if (isFirebaseConfigured) {
     return onAuthStateChanged(firebaseAuth(), (u) => {
-      if (!u) callback(null);
-      else if (u.isAnonymous) callback(guestSession(u.uid));
-      else callback(toSession(u.uid, u.email || ''));
+      if (!u) {
+        callback(null);
+        return;
+      }
+      if (u.isAnonymous) {
+        callback(guestSession(u.uid));
+        return;
+      }
+      const email = (u.email || '').toLowerCase();
+      ensureFirebaseProfile(email)
+        .then(async (rec) => {
+          if (rec.removed) {
+            await firebaseSignOut(firebaseAuth());
+            callback(null);
+          } else {
+            callback(toSession(u.uid, email, rec));
+          }
+        })
+        .catch(() => callback(toSession(u.uid, email, null)));
     });
   }
   let active = true;
@@ -201,11 +259,11 @@ export function watchSession(callback: (user: SessionUser | null) => void): () =
   if (!email) {
     callback(null);
   } else {
-    getLocalAccount(email)
+    getAccount(email)
       .then((rec) => {
         if (!active) return;
-        if (rec) {
-          callback(toSession(rec.email, rec.email));
+        if (rec && !rec.removed) {
+          callback(toSession(rec.email, rec.email, rec));
         } else {
           localStorage.removeItem(SESSION_KEY);
           callback(null);
@@ -216,4 +274,84 @@ export function watchSession(callback: (user: SessionUser | null) => void): () =
   return () => {
     active = false;
   };
+}
+
+// ---------------------------------------------------------------------------
+// Account management (admin page)
+// ---------------------------------------------------------------------------
+export interface AccountInfo {
+  email: string;
+  role: Role;
+  owner: boolean;
+  createdAt: string;
+  createdBy?: string;
+}
+
+export async function listAccounts(): Promise<AccountInfo[]> {
+  const records = (await getAllAccounts()).filter((r) => !r.removed);
+  return records.map((r) => ({
+    email: r.email,
+    role: roleFor(r.email, r),
+    owner: isOwnerEmail(r.email),
+    createdAt: r.createdAt,
+    createdBy: r.createdBy,
+  }));
+}
+
+export async function adminCreateAccount(
+  admin: SessionUser,
+  email: string,
+  password: string,
+  role: Role,
+): Promise<void> {
+  if (admin.role !== 'admin') throw new Error('Only admins can add accounts.');
+  const problem = validateCredentials(email, password);
+  if (problem) throw new Error(problem);
+  const clean = email.trim().toLowerCase();
+  const prior = await getAccount(clean);
+  if (prior && !prior.removed) throw new Error('An account with this email already exists.');
+
+  if (isFirebaseConfigured) {
+    const auth2 = getAuth(getSecondaryFirebaseApp());
+    if (!prior) {
+      try {
+        await createUserWithEmailAndPassword(auth2, clean, password);
+        await firebaseSignOut(auth2);
+      } catch (err) {
+        throw new Error(firebaseMessage(err));
+      }
+    }
+    await saveAccount({
+      id: clean,
+      email: clean,
+      role,
+      createdAt: new Date().toISOString(),
+      createdBy: admin.email,
+    });
+    return;
+  }
+  await newLocalAccount(clean, password, role, admin.email);
+}
+
+export async function adminSetRole(admin: SessionUser, email: string, role: Role): Promise<void> {
+  if (admin.role !== 'admin') throw new Error('Only admins can change roles.');
+  if (isOwnerEmail(email)) throw new Error('Owner accounts are always admin.');
+  if (email === admin.email) throw new Error('You cannot change your own role.');
+  const rec = await getAccount(email);
+  if (!rec || rec.removed) throw new Error('Account not found.');
+  await saveAccount({ ...rec, role });
+}
+
+export async function adminRemoveAccount(admin: SessionUser, email: string): Promise<void> {
+  if (admin.role !== 'admin') throw new Error('Only admins can remove accounts.');
+  if (isOwnerEmail(email)) throw new Error('Owner accounts cannot be removed.');
+  if (email === admin.email) throw new Error('You cannot remove your own account.');
+  const rec = await getAccount(email);
+  if (!rec) throw new Error('Account not found.');
+  if (isFirebaseConfigured) {
+    // The browser cannot delete another Firebase Auth user; the account is blocked instead.
+    await saveAccount({ ...rec, removed: true });
+    return;
+  }
+  await deleteAccount(email);
 }

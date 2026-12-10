@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   runTransaction,
   setDoc,
@@ -184,23 +185,48 @@ export async function getAllVerificationEvents(): Promise<VerificationEvent[]> {
   return events.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 }
 
-export interface LocalAccountRecord {
+export interface AccountRecord {
   id: string;
   email: string;
-  salt: string;
-  passwordHash: string;
+  role?: 'user' | 'admin';
+  salt?: string;
+  passwordHash?: string;
   createdAt: string;
+  createdBy?: string;
+  removed?: boolean;
 }
 
-export async function getLocalAccount(email: string): Promise<LocalAccountRecord | null> {
-  const rec = await localRequest<LocalAccountRecord | undefined>(ACCOUNTS, 'readonly', (s) =>
-    s.get(email) as IDBRequest<LocalAccountRecord | undefined>,
+export async function getAccount(email: string): Promise<AccountRecord | null> {
+  if (isFirebaseConfigured) {
+    const snap = await getDoc(doc(getFirestoreDb(), ACCOUNTS, email));
+    return snap.exists() ? (snap.data() as AccountRecord) : null;
+  }
+  const rec = await localRequest<AccountRecord | undefined>(ACCOUNTS, 'readonly', (s) =>
+    s.get(email) as IDBRequest<AccountRecord | undefined>,
   );
   return rec ?? null;
 }
 
-export async function saveLocalAccount(rec: LocalAccountRecord): Promise<void> {
-  await localRequest(ACCOUNTS, 'readwrite', (s) => s.add(rec));
+export async function saveAccount(rec: AccountRecord): Promise<void> {
+  await writeOne(ACCOUNTS, rec);
+}
+
+export async function getAllAccounts(): Promise<AccountRecord[]> {
+  const all = await readAll<AccountRecord>(ACCOUNTS);
+  return all.sort((a, b) => a.email.localeCompare(b.email));
+}
+
+export async function deleteAccount(email: string): Promise<void> {
+  await deleteOne(ACCOUNTS, email);
+}
+
+export async function clearAllFoundItems(): Promise<void> {
+  await clearAll(ITEMS);
+  await writeOne('meta', { id: 'itemCounter', next: 1 });
+}
+
+export async function clearAllVerificationEvents(): Promise<void> {
+  await clearAll(VERIFICATIONS);
 }
 
 export async function getAllEvaluationQueries(): Promise<EvaluationQuery[]> {

@@ -30,6 +30,17 @@ export function getFirebaseApp(): FirebaseApp {
   return appInstance;
 }
 
+let secondaryApp: FirebaseApp | null = null;
+
+/** A second Firebase app, so an admin can create accounts without being signed out. */
+export function getSecondaryFirebaseApp(): FirebaseApp {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase is not configured. The app is running in Local Mode.');
+  }
+  if (!secondaryApp) secondaryApp = initializeApp(firebaseConfig, 'account-admin');
+  return secondaryApp;
+}
+
 export function getFirestoreDb(): Firestore {
   if (!firestoreInstance) {
     firestoreInstance = initializeFirestore(getFirebaseApp(), { ignoreUndefinedProperties: true });

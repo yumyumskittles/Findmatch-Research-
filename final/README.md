@@ -21,7 +21,14 @@ internet). After that the browser caches them.
 - **User** accounts (students) see Search, Results and About only.
 - **Admin** accounts (developers / lost-and-found staff) also see Register Item and
   Evaluation, the score breakdown and the matching-mode selector.
-- An account is admin when its email is listed in `VITE_ADMIN_EMAILS` (see
+- **Admin page (admins only):** add accounts (user or admin), change roles, remove
+  accounts, see how much data is stored, and delete all found items, test queries,
+  search logs or verification decisions.
+- **Owner** accounts are the emails in `VITE_ADMIN_EMAILS`: always admin, and they
+  cannot be demoted or removed. Admins also cannot change or remove their own account.
+- In Firebase mode, "Remove" blocks the account from logging in; the login itself
+  can be deleted in the Firebase console.
+- An owner account is one whose email is listed in `VITE_ADMIN_EMAILS` (see
   `.env.example`). Without a `.env` file the admin email is `bccresearchadmin@usjr.edu.ph`:
   create an account with that email and your own password to get admin access.
 - Local Mode keeps accounts in the browser with salted PBKDF2 password hashes.
@@ -66,7 +73,8 @@ A ready-made 50-item set is included: as admin, open Register Item and click
 - Search (all): upload photo + description, see ranked candidates. Admins can switch mode.
 - Results (all): last ranked list.
 - About (all): how the method works.
-- Register Item (admin): staff intake, single or bulk, re-index, delete.
+- Register Item (admin): staff intake, single, bulk or CSV, re-index, delete.
+- Admin (admin): accounts (add, remove, roles) and stored data (counts, delete all).
 - Evaluation (admin): test queries from your dataset, accuracy tables, SUS.
 
 ## Files

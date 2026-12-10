@@ -16,6 +16,7 @@ import { RegisterPage } from './components/RegisterPage';
 import { ResultsView } from './components/ResultsView';
 import { EvaluationPage } from './components/EvaluationPage';
 import { AboutPage } from './components/AboutPage';
+import { AdminPage } from './components/AdminPage';
 import { LoginPage } from './components/LoginPage';
 
 // Image and description are combined: 60% photo, 40% description.
@@ -171,6 +172,17 @@ export default function App() {
               )}
 
               {page === 'evaluation' && isAdmin && <EvaluationPage items={items} alpha={ALPHA} />}
+
+              {page === 'admin' && isAdmin && (
+                <AdminPage
+                  user={user}
+                  onNavigate={setActivePage}
+                  onDataChanged={async () => {
+                    setLatestResult(null);
+                    await refreshItems();
+                  }}
+                />
+              )}
 
               {page === 'about' && <AboutPage storageLabel={storageModeLabel} />}
             </main>
