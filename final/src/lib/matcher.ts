@@ -1,3 +1,4 @@
+import { embedImage, rememberImageEmbeddings } from './localAI';
 import type {
   FoundItem,
   ItemCategory,
@@ -8,6 +9,7 @@ import type {
   TestCaseId,
   VisualProfile,
 } from '../types';
+import { PRIVATE_ID_CATEGORY } from '../types';
 import {
   compareCandidatesApi,
   embedTextApi,
@@ -58,6 +60,9 @@ export async function indexFoundItemFromProcessed(params: {
 }): Promise<FoundItem> {
   const { processed, category, description, locationFound, dateFound, existingItem } =
     params;
+  if (category === PRIVATE_ID_CATEGORY) {
+    throw new Error('Register ID cards one at a time in the single-item form, with the name on the ID.');
+  }
   const datasetKey = params.datasetKey ?? existingItem?.datasetKey;
 
   const profileCacheKey = `profile::${processed.imageHash}::${description.trim()}`;
@@ -75,6 +80,8 @@ export async function indexFoundItemFromProcessed(params: {
     await setCacheValue(embedCacheKey, textEmbedding);
   }
 
+  const imageEmbeddings = await embedImage(processed.imageDataUrl);
+
   const now = new Date().toISOString();
   const id = existingItem ? existingItem.id : await getNextItemId();
 
@@ -91,6 +98,7 @@ export async function indexFoundItemFromProcessed(params: {
     baselineFeatures: processed.baselineFeatures,
     visualProfile,
     textEmbedding,
+    imageEmbeddings,
     verificationStatus: existingItem?.verificationStatus || 'available',
     verificationRequestedAt: existingItem?.verificationRequestedAt,
     datasetKey,
@@ -136,9 +144,19 @@ export async function reindexFoundItem(item: FoundItem): Promise<FoundItem> {
     baselineFeatures,
     visualProfile,
     textEmbedding,
+    imageEmbeddings: await embedImage(item.imageDataUrl),
   };
   await saveFoundItem(updated);
   return updated;
+}
+
+/** Items saved before object cropping existed need a new photo fingerprint. */
+export function needsFingerprintUpdate(item: FoundItem): boolean {
+  return Boolean(item.imageDataUrl) && item.category !== PRIVATE_ID_CATEGORY && !item.imageEmbeddings?.object;
+}
+
+export async function updateFingerprint(item: FoundItem): Promise<void> {
+  await saveFoundItem({ ...item, imageEmbeddings: await embedImage(item.imageDataUrl) });
 }
 
 export interface SearchProgressUpdate {
@@ -154,7 +172,7 @@ function sanitizeText(text: string): string {
     .replace(/\bthis is your item\b/gi, 'this item shares visual traits');
 }
 
-export async function executeLostItemSearch(params: {
+interface SearchParams {
   processedQuery: ProcessedImageResult;
   queryDescription: string;
   items: FoundItem[];
@@ -163,8 +181,38 @@ export async function executeLostItemSearch(params: {
   expectedItemId?: string;
   testCaseTag?: TestCaseId | '';
   saveLog?: boolean;
+  // Evaluation keeps returned items so its numbers stay comparable.
+  includeReturned?: boolean;
   onProgress?: (update: SearchProgressUpdate) => void;
-}): Promise<SearchExecutionResult> {
+}
+
+/** Items a photo search may return: never ID cards, and no returned items. */
+export function searchableItems(items: FoundItem[], includeReturned = false): FoundItem[] {
+  return items.filter(
+    (i) =>
+      i.category !== PRIVATE_ID_CATEGORY &&
+      i.imageDataUrl &&
+      (includeReturned || i.verificationStatus !== 'returned'),
+  );
+}
+
+export async function executeLostItemSearch(params: SearchParams): Promise<SearchExecutionResult> {
+  const result = await runLostItemSearch({
+    ...params,
+    items: searchableItems(params.items, params.includeReturned),
+  });
+  return {
+    ...result,
+    queryInput: {
+      imageDataUrl: params.processedQuery.imageDataUrl,
+      imageHash: params.processedQuery.imageHash,
+      baselineFeatures: params.processedQuery.baselineFeatures,
+      description: params.queryDescription.trim(),
+    },
+  };
+}
+
+async function runLostItemSearch(params: SearchParams): Promise<SearchExecutionResult> {
   const {
     processedQuery,
     queryDescription,
@@ -270,7 +318,7 @@ export async function executeLostItemSearch(params: {
   // Wait: cache visual profile, embedding, comparisons, and mark matches independently
   // so repeated searches with the same (imageHash + description + config) return identical scores!
   const dbSig = items.map((i) => `${i.id}:${i.imageHash}:${i.updatedAt}`).join(',');
-  const searchCacheKey = `search::${processedQuery.imageHash}::${trimmedDesc}::${config}::${alpha.toFixed(2)}::${dbSig}`;
+  const searchCacheKey = `search-v3::${processedQuery.imageHash}::${trimmedDesc}::${config}::${alpha.toFixed(2)}::${dbSig}`;
   const cachedResult = await getCacheValue<{
     queryCategory: string;
     rankedData: Array<{
@@ -366,11 +414,15 @@ export async function executeLostItemSearch(params: {
   if (config === 'image-only' || config === 'combined') {
     onProgress?.({ stage: 'Comparing fine-grained visual details...', percent: 60 });
     const shortlist = selectShortlist(items, baselineMap, queryCategory);
+    for (const cand of shortlist) {
+      // Fingerprints saved before object cropping was added are recomputed once.
+      if (cand.imageEmbeddings?.object) rememberImageEmbeddings(cand.imageDataUrl, cand.imageEmbeddings);
+    }
     const shortlistIds = new Set(shortlist.map((i) => i.id));
 
     const toFetch: FoundItem[] = [];
     for (const cand of shortlist) {
-      const pairKey = `pair::${config}::${processedQuery.imageHash}::${profileDesc}::${cand.id}::${cand.imageHash}`;
+      const pairKey = `pair2::${config}::${processedQuery.imageHash}::${profileDesc}::${cand.id}::${cand.imageHash}`;
       const cachedPair = await getCacheValue<CompareResultItem>(pairKey);
       if (cachedPair) {
         sImageMap.set(cand.id, { ...cachedPair, shortlisted: true });
@@ -414,7 +466,7 @@ export async function executeLostItemSearch(params: {
               conflicting_features: [],
               reason: 'Fallback baseline visual estimate.',
             };
-        const pairKey = `pair::${config}::${processedQuery.imageHash}::${profileDesc}::${cand.id}::${cand.imageHash}`;
+        const pairKey = `pair2::${config}::${processedQuery.imageHash}::${profileDesc}::${cand.id}::${cand.imageHash}`;
         await setCacheValue(pairKey, normalized);
         sImageMap.set(cand.id, { ...normalized, shortlisted: true });
       }
@@ -574,12 +626,16 @@ export async function executeLostItemSearch(params: {
   };
 }
 
+// Every item up to this many gets the full CLIP comparison. Above it, a cheap
+// color pre-filter picks which items to compare (keeps big databases fast).
+const FULL_COMPARE_LIMIT = 200;
+
 function selectShortlist(
   items: FoundItem[],
   baselineMap: Map<string, number>,
   queryCategory: ItemCategory,
 ): FoundItem[] {
-  if (items.length <= 20) {
+  if (items.length <= FULL_COMPARE_LIMIT) {
     return items;
   }
 
@@ -589,9 +645,9 @@ function selectShortlist(
     return scoreB - scoreA;
   });
 
-  const top20 = scored.slice(0, 20);
-  const selectedIds = new Set(top20.map((i) => i.id));
-  const result = [...top20];
+  const top = scored.slice(0, FULL_COMPARE_LIMIT);
+  const selectedIds = new Set(top.map((i) => i.id));
+  const result = [...top];
 
   // Always include every item of the same category as the query
   for (const item of items) {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Crown, Loader2, Trash2, UserPlus } from 'lucide-react';
-import type { PageId } from '../types';
+import type { FoundItem, PageId } from '../types';
+import { ClaimsReview } from './ClaimsReview';
 import {
   MIN_PASSWORD_LENGTH,
   adminCreateAccount,
@@ -12,7 +13,11 @@ import {
   type SessionUser,
 } from '../lib/auth';
 import {
+  clearAllClaims,
   clearAllFoundItems,
+  clearAllLostReports,
+  getAllClaims,
+  getAllLostReports,
   clearAllSearchLogs,
   clearAllVerificationEvents,
   clearEvaluationQueries,
@@ -25,6 +30,7 @@ import { isFirebaseConfigured } from '../lib/firebase';
 
 interface AdminPageProps {
   user: SessionUser;
+  items: FoundItem[];
   onDataChanged: () => Promise<void>;
   onNavigate: (page: PageId) => void;
 }
@@ -34,13 +40,16 @@ interface Counts {
   queries: number;
   logs: number;
   verifications: number;
+  claims: number;
+  reports: number;
 }
 
 const card = 'bg-white rounded-[24px] p-6 md:p-8 shadow-[0_18px_40px_rgba(60,70,120,0.08)]';
 const input =
   'w-full rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7] focus:bg-white';
 
-export const AdminPage: React.FC<AdminPageProps> = ({ user, onDataChanged, onNavigate }) => {
+export const AdminPage: React.FC<AdminPageProps> = ({ user, items, onDataChanged, onNavigate }) => {
+  const [claimsKey, setClaimsKey] = useState(0);
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,15 +61,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, onDataChanged, onNav
   const [newRole, setNewRole] = useState<Role>('user');
 
   const refresh = useCallback(async () => {
-    const [acc, items, queries, logs, ver] = await Promise.all([
+    const [acc, found, queries, logs, ver, claims, reports] = await Promise.all([
       listAccounts(),
       getAllFoundItems(),
       getAllEvaluationQueries(),
       getAllSearchLogs(),
       getAllVerificationEvents(),
+      getAllClaims(),
+      getAllLostReports(),
     ]);
     setAccounts(acc);
-    setCounts({ items: items.length, queries: queries.length, logs: logs.length, verifications: ver.length });
+    setCounts({
+      items: found.length,
+      queries: queries.length,
+      logs: logs.length,
+      verifications: ver.length,
+      claims: claims.length,
+      reports: reports.length,
+    });
+    setClaimsKey((k) => k + 1);
   }, []);
 
   useEffect(() => {
@@ -151,6 +170,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, onDataChanged, onNav
       warning: '',
       clear: clearAllVerificationEvents,
     },
+    { key: 'claims', label: 'claims', count: counts?.claims, warning: '', clear: clearAllClaims },
+    {
+      key: 'reports',
+      label: 'lost reports',
+      count: counts?.reports,
+      warning: 'Students will lose their saved searches. ',
+      clear: clearAllLostReports,
+    },
   ];
 
   return (
@@ -181,6 +208,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, onDataChanged, onNav
           <span>{notice}</span>
         </div>
       )}
+
+      <ClaimsReview
+        key={claimsKey}
+        items={items}
+        onDecided={async () => {
+          await onDataChanged();
+        }}
+      />
 
       <section aria-label="Accounts" className={card}>
         <h2 className="font-display text-xl font-semibold text-[#111111]">Accounts ({accounts.length})</h2>

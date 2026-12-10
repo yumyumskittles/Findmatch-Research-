@@ -28,7 +28,7 @@ export const AboutPage: React.FC<{ storageLabel: string }> = ({ storageLabel }) 
             01. Multi-Stage Feature Extraction
           </h2>
           <p className="text-sm text-[#333333] leading-relaxed">
-            Every validated JPG/PNG is oriented, resized to an 800px longest side, smoothed with a 3×3 Gaussian filter to reduce noise, and lighting-normalized (gray-world color balance and contrast stretch). It is then described by an 8×4×4 HSV histogram and 64-bit dHash (the baseline), an in-browser CLIP embedding of the whole photo plus a 2×2 tile grid, and a sentence embedding of the description.
+            Every validated JPG/PNG is oriented, resized to an 800px longest side, smoothed with a 3×3 Gaussian filter to reduce noise, and lighting-normalized (gray-world color balance and contrast stretch). It is then described by an 8×4×4 HSV histogram and 64-bit dHash (the baseline), an in-browser CLIP embedding of the whole photo plus the square crop that most looks like an object (to ignore background), and a sentence embedding of the description.
           </p>
         </div>
 
@@ -40,7 +40,7 @@ export const AboutPage: React.FC<{ storageLabel: string }> = ({ storageLabel }) 
             02. Rubric-Driven Visual Comparison
           </h2>
           <p className="text-sm text-[#333333] leading-relaxed">
-            Candidates are compared against the query photo with CLIP (whole photo and tiles, so a small sticker in one corner still counts). Each mark the owner describes (sticker, scratch, logo, label, pin) that is also recorded on the found item adds +0.12; each described mark that is missing subtracts 0.15.
+            Candidates are compared against the query photo with CLIP (30% whole photo, 70% object crop). Each mark the owner describes (sticker, scratch, logo, label, pin) that is also recorded on the found item adds +0.12; each described mark that is missing subtracts 0.15.
           </p>
         </div>
 

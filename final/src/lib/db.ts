@@ -4,11 +4,22 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   runTransaction,
   setDoc,
+  updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
-import type { EvaluationQuery, FoundItem, SearchLogEntry, VerificationEvent } from '../types';
+import type {
+  Claim,
+  EvaluationQuery,
+  FoundItem,
+  ItemSecret,
+  LostReport,
+  SearchLogEntry,
+  VerificationEvent,
+} from '../types';
 import { getFirestoreDb, isFirebaseConfigured } from './firebase';
 
 // ---------------------------------------------------------------------------
@@ -20,14 +31,17 @@ const ITEMS = 'foundItems';
 const LOGS = 'searchLogs';
 const VERIFICATIONS = 'verifications';
 const EVAL_QUERIES = 'evalQueries';
+const CLAIMS = 'claims';
+const SECRETS = 'itemSecrets';
+const REPORTS = 'lostReports';
 
 const LOCAL_DB = 'findmatch_local';
 const ACCOUNTS = 'accounts';
-const LOCAL_STORES = [ITEMS, LOGS, VERIFICATIONS, EVAL_QUERIES, ACCOUNTS, 'meta'];
+const LOCAL_STORES = [ITEMS, LOGS, VERIFICATIONS, EVAL_QUERIES, ACCOUNTS, 'meta', CLAIMS, SECRETS, REPORTS];
 
 function openLocalDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(LOCAL_DB, 3);
+    const request = indexedDB.open(LOCAL_DB, 4);
     request.onupgradeneeded = () => {
       const db = request.result;
       for (const name of LOCAL_STORES) {
@@ -68,6 +82,47 @@ async function localRequest<T>(
       reject(tx.error ?? new Error('Local database write was aborted'));
     };
   });
+}
+
+// Who is signed in right now. Only admins may add, change or delete found items,
+// test queries and stored records; users and guests can only read them.
+export type DbWriter = 'admin' | 'user' | 'guest' | null;
+let currentWriter: DbWriter = null;
+let currentEmail = '';
+
+export function setDbWriter(writer: DbWriter, email = ''): void {
+  currentWriter = writer;
+  currentEmail = email.trim().toLowerCase();
+}
+
+function requireAccount(): void {
+  if (currentWriter !== 'admin' && currentWriter !== 'user') {
+    throw new Error('Log in with an account to do this.');
+  }
+}
+
+async function readWhere<T>(name: string, field: string, value: string): Promise<T[]> {
+  if (isFirebaseConfigured) {
+    const snap = await getDocs(query(collection(getFirestoreDb(), name), where(field, '==', value)));
+    return snap.docs.map((d) => d.data() as T);
+  }
+  const all = await localRequest<T[]>(name, 'readonly', (s) => s.getAll() as IDBRequest<T[]>);
+  return all.filter((r) => (r as Record<string, unknown>)[field] === value);
+}
+
+async function readOne<T>(name: string, id: string): Promise<T | null> {
+  if (isFirebaseConfigured) {
+    const snap = await getDoc(doc(getFirestoreDb(), name, id));
+    return snap.exists() ? (snap.data() as T) : null;
+  }
+  const rec = await localRequest<T | undefined>(name, 'readonly', (s) => s.get(id) as IDBRequest<T | undefined>);
+  return rec ?? null;
+}
+
+export const ADMIN_ONLY_MESSAGE = 'Only admins can change the database.';
+
+function requireAdmin(): void {
+  if (currentWriter !== 'admin') throw new Error(ADMIN_ONLY_MESSAGE);
 }
 
 async function readAll<T>(name: string): Promise<T[]> {
@@ -114,14 +169,172 @@ export async function getAllFoundItems(): Promise<FoundItem[]> {
 }
 
 export async function saveFoundItem(item: FoundItem): Promise<void> {
+  requireAdmin();
   await writeOne(ITEMS, item);
 }
 
+// The one change a signed-in user may make to an item: flag it as claimed.
+// Nothing else about the item is touched.
+async function flagItemClaimed(id: string, requestedAt: string): Promise<void> {
+  if (isFirebaseConfigured) {
+    await updateDoc(doc(getFirestoreDb(), ITEMS, id), {
+      verificationStatus: 'pending_verification',
+      verificationRequestedAt: requestedAt,
+    });
+    return;
+  }
+  const item = await readOne<FoundItem>(ITEMS, id);
+  if (!item) throw new Error('This item is no longer in the database.');
+  await writeOne(ITEMS, { ...item, verificationStatus: 'pending_verification', verificationRequestedAt: requestedAt });
+}
+
+export async function submitClaim(itemId: string, answer: string): Promise<Claim> {
+  requireAccount();
+  const cleanAnswer = answer.trim();
+  if (cleanAnswer.length < 3) {
+    throw new Error('Describe something about the item that is not shown in the photo.');
+  }
+  const item = await readOne<FoundItem>(ITEMS, itemId);
+  if (!item) throw new Error('This item is no longer in the database.');
+  if (item.verificationStatus === 'returned') {
+    throw new Error('This item has already been returned to its owner.');
+  }
+  const mine = await readWhere<Claim>(CLAIMS, 'claimantEmail', currentEmail);
+  if (mine.some((c) => c.itemId === itemId && c.status === 'pending')) {
+    throw new Error('You already claimed this item. Staff will review your claim.');
+  }
+  const now = new Date().toISOString();
+  const claim: Claim = {
+    id: `CL-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    itemId,
+    claimantEmail: currentEmail,
+    answer: cleanAnswer.slice(0, 500),
+    createdAt: now,
+    status: 'pending',
+  };
+  await writeOne(CLAIMS, claim);
+  if (item.verificationStatus !== 'pending_verification') await flagItemClaimed(itemId, now);
+  return claim;
+}
+
+export async function getMyClaims(): Promise<Claim[]> {
+  if (!currentEmail || (currentWriter !== 'admin' && currentWriter !== 'user')) return [];
+  const mine = await readWhere<Claim>(CLAIMS, 'claimantEmail', currentEmail);
+  return mine.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function getAllClaims(): Promise<Claim[]> {
+  requireAdmin();
+  const all = await readAll<Claim>(CLAIMS);
+  return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+// Approve: the item goes back to its owner and every other open claim on it is
+// rejected. Reject: the item becomes available again unless others still wait.
+export async function decideClaim(claimId: string, approve: boolean): Promise<void> {
+  requireAdmin();
+  const claim = await readOne<Claim>(CLAIMS, claimId);
+  if (!claim) throw new Error('This claim no longer exists.');
+  if (claim.status !== 'pending') throw new Error('This claim was already decided.');
+  const now = new Date().toISOString();
+  const decided = { decidedBy: currentEmail, decidedAt: now };
+  const others = (await readWhere<Claim>(CLAIMS, 'itemId', claim.itemId)).filter(
+    (c) => c.id !== claim.id && c.status === 'pending',
+  );
+  const item = await readOne<FoundItem>(ITEMS, claim.itemId);
+  await writeOne(CLAIMS, { ...claim, status: approve ? 'approved' : 'rejected', ...decided });
+  if (approve) {
+    for (const o of others) await writeOne(CLAIMS, { ...o, status: 'rejected', ...decided });
+    if (item) {
+      await writeOne(ITEMS, { ...item, verificationStatus: 'returned', returnedAt: now, updatedAt: now });
+    }
+  } else if (item && others.length === 0 && item.verificationStatus === 'pending_verification') {
+    await writeOne(ITEMS, {
+      ...item,
+      verificationStatus: 'available',
+      verificationRequestedAt: undefined,
+      updatedAt: now,
+    });
+  }
+}
+
+export async function clearAllClaims(): Promise<void> {
+  requireAdmin();
+  await clearAll(CLAIMS);
+  // With the claims gone, items waiting on a claim are available again.
+  const items = await readAll<FoundItem>(ITEMS);
+  for (const item of items.filter((i) => i.verificationStatus === 'pending_verification')) {
+    await writeOne(ITEMS, { ...item, verificationStatus: 'available', verificationRequestedAt: undefined });
+  }
+}
+
+export async function getItemSecret(id: string): Promise<ItemSecret | null> {
+  requireAdmin();
+  return readOne<ItemSecret>(SECRETS, id);
+}
+
+export async function getAllItemSecrets(): Promise<ItemSecret[]> {
+  requireAdmin();
+  return readAll<ItemSecret>(SECRETS);
+}
+
+export async function saveItemSecret(secret: ItemSecret): Promise<void> {
+  requireAdmin();
+  const clean: ItemSecret = { id: secret.id };
+  if (secret.hiddenDetail?.trim()) clean.hiddenDetail = secret.hiddenDetail.trim();
+  if (secret.privatePhoto) clean.privatePhoto = secret.privatePhoto;
+  if (!clean.hiddenDetail && !clean.privatePhoto) {
+    await deleteOne(SECRETS, secret.id);
+    return;
+  }
+  await writeOne(SECRETS, clean);
+}
+
+export async function saveLostReport(report: LostReport): Promise<void> {
+  requireAccount();
+  if (currentWriter !== 'admin' && report.ownerEmail !== currentEmail) {
+    throw new Error('You can only change your own lost reports.');
+  }
+  await writeOne(REPORTS, report);
+}
+
+export async function getMyLostReports(): Promise<LostReport[]> {
+  if (!currentEmail || (currentWriter !== 'admin' && currentWriter !== 'user')) return [];
+  const mine = await readWhere<LostReport>(REPORTS, 'ownerEmail', currentEmail);
+  return mine.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function getOpenLostReports(): Promise<LostReport[]> {
+  requireAdmin();
+  return readWhere<LostReport>(REPORTS, 'status', 'open');
+}
+
+export async function getAllLostReports(): Promise<LostReport[]> {
+  requireAdmin();
+  return readAll<LostReport>(REPORTS);
+}
+
+export async function deleteLostReport(report: LostReport): Promise<void> {
+  requireAccount();
+  if (currentWriter !== 'admin' && report.ownerEmail !== currentEmail) {
+    throw new Error('You can only delete your own lost reports.');
+  }
+  await deleteOne(REPORTS, report.id);
+}
+
+export async function clearAllLostReports(): Promise<void> {
+  requireAdmin();
+  await clearAll(REPORTS);
+}
+
 export async function deleteFoundItem(id: string): Promise<void> {
+  requireAdmin();
   await deleteOne(ITEMS, id);
+  await deleteOne(SECRETS, id);
 }
 
 export async function getNextItemId(): Promise<string> {
+  requireAdmin();
   let next: number;
   if (isFirebaseConfigured) {
     const db = getFirestoreDb();
@@ -173,6 +386,7 @@ export async function saveSearchLog(entry: SearchLogEntry): Promise<void> {
 }
 
 export async function clearAllSearchLogs(): Promise<void> {
+  requireAdmin();
   await clearAll(LOGS);
 }
 
@@ -208,6 +422,7 @@ export async function getAccount(email: string): Promise<AccountRecord | null> {
 }
 
 export async function saveAccount(rec: AccountRecord): Promise<void> {
+  if (rec.role === 'admin' || rec.removed) requireAdmin();
   await writeOne(ACCOUNTS, rec);
 }
 
@@ -217,15 +432,20 @@ export async function getAllAccounts(): Promise<AccountRecord[]> {
 }
 
 export async function deleteAccount(email: string): Promise<void> {
+  requireAdmin();
   await deleteOne(ACCOUNTS, email);
 }
 
 export async function clearAllFoundItems(): Promise<void> {
+  // The ID counter is kept, so new items never reuse an old FI- number that
+  // a saved test query may still point to.
+  requireAdmin();
   await clearAll(ITEMS);
-  await writeOne('meta', { id: 'itemCounter', next: 1 });
+  await clearAll(SECRETS);
 }
 
 export async function clearAllVerificationEvents(): Promise<void> {
+  requireAdmin();
   await clearAll(VERIFICATIONS);
 }
 
@@ -235,14 +455,17 @@ export async function getAllEvaluationQueries(): Promise<EvaluationQuery[]> {
 }
 
 export async function saveEvaluationQuery(query: EvaluationQuery): Promise<void> {
+  requireAdmin();
   await writeOne(EVAL_QUERIES, query);
 }
 
 export async function deleteEvaluationQuery(id: string): Promise<void> {
+  requireAdmin();
   await deleteOne(EVAL_QUERIES, id);
 }
 
 export async function clearEvaluationQueries(): Promise<void> {
+  requireAdmin();
   await clearAll(EVAL_QUERIES);
 }
 

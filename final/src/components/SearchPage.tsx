@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
+  Claim,
   FoundItem,
   MatchConfig,
   RankedCandidate,
@@ -23,21 +24,26 @@ import {
   validateAndPreprocessImage,
   type ProcessedImageResult,
 } from '../lib/imageProcessor';
-import { executeLostItemSearch, type SearchProgressUpdate } from '../lib/matcher';
+import { executeLostItemSearch, searchableItems, type SearchProgressUpdate } from '../lib/matcher';
 import { saveSearchLog } from '../lib/db';
 import { HeroIllustration } from './HeroIllustration';
 import { ResultsView } from './ResultsView';
+import { IdSearchCard } from './IdSearchCard';
 
 interface SearchPageProps {
   items: FoundItem[];
   matchConfig: MatchConfig;
   onMatchConfigChange: (config: MatchConfig) => void;
   showModeSelector: boolean;
+  canClaim: boolean;
+  myClaims: Claim[];
+  onClaimItem: (item: FoundItem, answer: string) => Promise<void>;
+  onSaveReport?: (result: SearchExecutionResult) => Promise<void>;
   alpha: number;
   latestResult: SearchExecutionResult | null;
   onSearchCompleted: (result: SearchExecutionResult) => void;
   onLogRecorded: () => Promise<void>;
-  onRequestVerification: (item: FoundItem, candidate: RankedCandidate) => Promise<void>;
+  onRequestVerification: (item: FoundItem, candidate: RankedCandidate, answer: string) => Promise<void>;
   onDecisionLogged: (candidate: RankedCandidate, decision: 'rejected' | 'undo') => void;
 }
 
@@ -69,6 +75,10 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   matchConfig,
   onMatchConfigChange,
   showModeSelector,
+  canClaim,
+  myClaims,
+  onClaimItem,
+  onSaveReport,
   alpha,
   latestResult,
   onSearchCompleted,
@@ -153,7 +163,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
       return;
     }
 
-    if (items.length === 0) {
+    if (searchableItems(items).length === 0) {
       setApiError(
         'No found items are in the database yet. Please check back after lost-and-found staff register found items.',
       );
@@ -403,7 +413,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-4">
               {showModeSelector ? (
-              <label className="text-xs text-[#6B6B80] flex items-center gap-2">
+              <label className="text-xs text-[#6B6B80] flex flex-wrap items-center gap-2">
                 Mode:
                 <select
                   aria-label="Matching mode"
@@ -477,6 +487,8 @@ export const SearchPage: React.FC<SearchPageProps> = ({
         )}
       </div>
 
+      <IdSearchCard items={items} canClaim={canClaim} myClaims={myClaims} onClaim={onClaimItem} />
+
       {/* Results area (only shown when we have a search result and no validation error) */}
       {!validationError && !apiError && localResult && (
         <ResultsView
@@ -485,6 +497,9 @@ export const SearchPage: React.FC<SearchPageProps> = ({
           onRequestVerification={onRequestVerification}
           onDecisionLogged={onDecisionLogged}
           showScoreDetails={showModeSelector}
+          canClaim={canClaim}
+          myClaims={myClaims}
+          onSaveReport={onSaveReport ? () => onSaveReport(localResult) : undefined}
         />
       )}
     </div>

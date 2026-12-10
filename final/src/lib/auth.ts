@@ -2,6 +2,7 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  sendEmailVerification,
   signInAnonymously,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -47,8 +48,9 @@ export function isOwnerEmail(email: string): boolean {
   return ADMIN_EMAILS.includes(email.trim().toLowerCase());
 }
 
-function roleFor(email: string, rec: AccountRecord | null): Role {
-  if (isOwnerEmail(email)) return 'admin';
+function roleFor(email: string, rec: AccountRecord | null, emailVerified = true): Role {
+  // In Firebase mode an owner must prove they own the email first.
+  if (isOwnerEmail(email)) return emailVerified ? 'admin' : 'user';
   return rec?.role === 'admin' ? 'admin' : 'user';
 }
 
@@ -63,9 +65,14 @@ export function validateCredentials(email: string, password: string): string | n
   return null;
 }
 
-function toSession(uid: string, email: string, rec: AccountRecord | null): SessionUser {
+function toSession(
+  uid: string,
+  email: string,
+  rec: AccountRecord | null,
+  emailVerified = true,
+): SessionUser {
   const clean = email.trim().toLowerCase();
-  return { uid, email: clean, role: roleFor(clean, rec) };
+  return { uid, email: clean, role: roleFor(clean, rec, emailVerified) };
 }
 
 async function newLocalAccount(email: string, password: string, role: Role, createdBy?: string) {
@@ -159,7 +166,8 @@ export async function signUp(email: string, password: string): Promise<SessionUs
       if (prior?.removed) throw new Error(REMOVED_MESSAGE);
       const cred = await createUserWithEmailAndPassword(firebaseAuth(), clean, password);
       const rec = await ensureFirebaseProfile(clean);
-      return toSession(cred.user.uid, clean, rec);
+      if (isOwnerEmail(clean)) await sendEmailVerification(cred.user).catch(() => {});
+      return toSession(cred.user.uid, clean, rec, cred.user.emailVerified);
     } catch (err) {
       if (err instanceof Error && err.message === REMOVED_MESSAGE) throw err;
       throw new Error(firebaseMessage(err));
@@ -186,7 +194,7 @@ export async function signIn(email: string, password: string): Promise<SessionUs
         await firebaseSignOut(firebaseAuth());
         throw new Error(REMOVED_MESSAGE);
       }
-      return toSession(cred.user.uid, clean, rec);
+      return toSession(cred.user.uid, clean, rec, cred.user.emailVerified);
     } catch (err) {
       if (err instanceof Error && err.message === REMOVED_MESSAGE) throw err;
       throw new Error(firebaseMessage(err));
@@ -248,10 +256,10 @@ export function watchSession(callback: (user: SessionUser | null) => void): () =
             await firebaseSignOut(firebaseAuth());
             callback(null);
           } else {
-            callback(toSession(u.uid, email, rec));
+            callback(toSession(u.uid, email, rec, u.emailVerified));
           }
         })
-        .catch(() => callback(toSession(u.uid, email, null)));
+        .catch(() => callback(toSession(u.uid, email, null, u.emailVerified)));
     });
   }
   let active = true;

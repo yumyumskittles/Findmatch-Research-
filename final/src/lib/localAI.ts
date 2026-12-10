@@ -1,3 +1,4 @@
+import { getCacheValue, setCacheValue } from './db';
 import {
   AutoProcessor,
   AutoTokenizer,
@@ -75,12 +76,15 @@ function quickHash(str: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Image embeddings. We embed the whole photo plus a 2x2 grid of tiles, so a
-// small sticker or scratch in one corner still changes the comparison.
+// Image embeddings. We embed the whole photo, then 18 square crops of it, and
+// keep the crop that most looks like an everyday object. Comparing those crops
+// ignores most of the background (older saved fingerprints also have tiles).
 // ---------------------------------------------------------------------------
 export interface ImageEmbeddings {
   full: number[];
   tiles: number[][];
+  // The square crop that looks most like an object (cuts away background).
+  object?: number[];
 }
 
 const imageCache = new Map<string, ImageEmbeddings>();
@@ -101,39 +105,37 @@ function loadHtmlImage(dataUrl: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Use a fingerprint that was saved earlier (on the item) instead of recomputing it. */
+export function rememberImageEmbeddings(dataUrl: string, emb: ImageEmbeddings): void {
+  imageCache.set(quickHash(dataUrl), emb);
+}
+
 export async function embedImage(dataUrl: string): Promise<ImageEmbeddings> {
   const key = quickHash(dataUrl);
   const cached = imageCache.get(key);
   if (cached) return cached;
-
-  const img = await loadHtmlImage(dataUrl);
-  const w = img.naturalWidth;
-  const h = img.naturalHeight;
-
-  const full = await embedRawImage(await RawImage.fromURL(dataUrl));
-
-  const tiles: number[][] = [];
-  const tw = Math.floor(w / 2);
-  const th = Math.floor(h / 2);
-  const tileGrid = tw >= 8 && th >= 8 ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [];
-  for (const [tx, ty] of tileGrid) {
-    const canvas = document.createElement('canvas');
-    canvas.width = tw;
-    canvas.height = th;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
-    ctx.drawImage(img, tx * tw, ty * th, tw, th, 0, 0, tw, th);
-    tiles.push(await embedRawImage(await RawImage.fromURL(canvas.toDataURL('image/jpeg', 0.9))));
+  const stored = await getCacheValue<ImageEmbeddings>(`imgemb2::${key}`).catch(() => null);
+  if (stored) {
+    imageCache.set(key, stored);
+    return stored;
   }
 
-  const result = { full, tiles };
+  const full = await embedRawImage(await RawImage.fromURL(dataUrl));
+  const object = await bestObjectCrop(dataUrl);
+  const result: ImageEmbeddings = { full, tiles: [], object };
   imageCache.set(key, result);
+  await setCacheValue(`imgemb2::${key}`, result).catch(() => {});
   return result;
 }
+
+// Weight of the whole photo vs the object crop. Tested on the CORe50 set:
+// photo-only Top-1 went from 10% (whole photo + tiles) to 22% with 0.3 / 0.7.
+const FULL_WEIGHT = 0.3;
 
 /** Raw visual similarity between two photos, -1..1 (higher = more alike). */
 export function imageSimilarity(a: ImageEmbeddings, b: ImageEmbeddings): number {
   const fullSim = dot(a.full, b.full);
+  if (a.object && b.object) return FULL_WEIGHT * fullSim + (1 - FULL_WEIGHT) * dot(a.object, b.object);
   const n = Math.min(a.tiles.length, b.tiles.length);
   if (n === 0) return fullSim;
   let tileSum = 0;
@@ -169,20 +171,83 @@ const CATEGORY_PROMPTS: Array<[string, string]> = [
 
 let categoryTextEmbeds: number[][] | null = null;
 
-export async function classifyCategory(image: ImageEmbeddings): Promise<string> {
-  if (!categoryTextEmbeds) {
-    const { tokenizer, model } = await getClipText();
-    const tokens = tokenizer(
-      CATEGORY_PROMPTS.map((p) => p[1]),
-      { padding: true, truncation: true },
-    );
-    const { text_embeds } = await model(tokens);
-    const dim = text_embeds.dims[1] as number;
-    const data = text_embeds.data as Float32Array;
-    categoryTextEmbeds = CATEGORY_PROMPTS.map((_, i) =>
-      normalize(Array.from(data.slice(i * dim, (i + 1) * dim))),
-    );
+export async function clipTextEmbeds(prompts: string[]): Promise<number[][]> {
+  const { tokenizer, model } = await getClipText();
+  const tokens = tokenizer(prompts, { padding: true, truncation: true });
+  const { text_embeds } = await model(tokens);
+  const dim = text_embeds.dims[1] as number;
+  const data = text_embeds.data as Float32Array;
+  return prompts.map((_, i) => normalize(Array.from(data.slice(i * dim, (i + 1) * dim))));
+}
+
+async function getCategoryTextEmbeds(): Promise<number[][]> {
+  if (!categoryTextEmbeds) categoryTextEmbeds = await clipTextEmbeds(CATEGORY_PROMPTS.map((p) => p[1]));
+  return categoryTextEmbeds;
+}
+
+/** Embeddings of square crops laid over the photo (two sizes, 3 x 3 positions). */
+export async function embedCropGrid(
+  dataUrl: string,
+  scales: number[] = [0.45, 0.65],
+): Promise<Array<{ box: [number, number, number, number]; emb: number[] }>> {
+  const img = await loadHtmlImage(dataUrl);
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const out: Array<{ box: [number, number, number, number]; emb: number[] }> = [];
+  for (const s of scales) {
+    const side = Math.round(Math.min(w, h) * s);
+    for (let gy = 0; gy < 3; gy++) {
+      for (let gx = 0; gx < 3; gx++) {
+        const x = Math.round(((w - side) * gx) / 2);
+        const y = Math.round(((h - side) * gy) / 2);
+        const canvas = document.createElement('canvas');
+        canvas.width = side;
+        canvas.height = side;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+        ctx.drawImage(img, x, y, side, side, 0, 0, side, side);
+        const emb = await embedRawImage(await RawImage.fromURL(canvas.toDataURL('image/jpeg', 0.9)));
+        out.push({ box: [x, y, side, side], emb });
+      }
+    }
   }
+  return out;
+}
+
+// Everyday things people lose. Used only to find where the object is in a photo,
+// so the list is broad on purpose (it was written before testing, not tuned to a dataset).
+const OBJECT_NAMES = [
+  'water bottle', 'umbrella', 'backpack', 'handbag', 'tote bag', 'phone charger', 'charging cable',
+  'power adapter', 'ID card holder', 'lanyard', 'mobile phone', 'eyeglasses', 'sunglasses', 'cup',
+  'mug', 'tumbler', 'wallet', 'coin purse', 'keys', 'keychain', 'earphones', 'headphones', 'laptop',
+  'tablet', 'calculator', 'book', 'notebook', 'pen', 'marker', 'pencil case', 'jacket', 'cap',
+  'watch', 'bracelet', 'ring', 'toy', 'ball', 'remote control', 'light bulb', 'drink can',
+  'scissors', 'computer mouse', 'USB flash drive', 'lunch box', 'shoe', 'towel', 'hair clip',
+  'glasses case', 'camera', 'power bank',
+];
+let objectTextEmbeds: number[][] | null = null;
+
+/** Embedding of the crop that CLIP thinks most looks like one of OBJECT_NAMES. */
+async function bestObjectCrop(dataUrl: string): Promise<number[]> {
+  if (!objectTextEmbeds) objectTextEmbeds = await clipTextEmbeds(OBJECT_NAMES.map((n) => `a photo of a ${n}`));
+  const prompts = objectTextEmbeds;
+  const crops = await embedCropGrid(dataUrl);
+  let best = crops[0]?.emb;
+  let bestScore = -Infinity;
+  for (const c of crops) {
+    let s = -Infinity;
+    for (const p of prompts) s = Math.max(s, dot(c.emb, p));
+    if (s > bestScore) {
+      bestScore = s;
+      best = c.emb;
+    }
+  }
+  return best;
+}
+
+export async function classifyCategory(image: ImageEmbeddings): Promise<string> {
+  await getCategoryTextEmbeds();
+  if (!categoryTextEmbeds) return 'other';
   let best = 0;
   let bestScore = -Infinity;
   categoryTextEmbeds.forEach((emb, i) => {

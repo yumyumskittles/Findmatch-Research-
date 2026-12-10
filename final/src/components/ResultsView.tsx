@@ -1,22 +1,26 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  Clock,
+  BellRing,
   RotateCcw,
   XCircle,
   Info,
   PackageSearch,
 } from 'lucide-react';
-import type { FoundItem, RankedCandidate, SearchExecutionResult } from '../types';
+import type { Claim, FoundItem, RankedCandidate, SearchExecutionResult } from '../types';
+import { ClaimButton } from './ClaimButton';
 import { formatScorePercent, getConfidenceLabel } from '../lib/similarity';
 
 interface ResultsViewProps {
   searchResult: SearchExecutionResult | null;
-  onRequestVerification: (item: FoundItem, candidate: RankedCandidate) => Promise<void>;
+  onRequestVerification: (item: FoundItem, candidate: RankedCandidate, answer: string) => Promise<void>;
   onDecisionLogged?: (candidate: RankedCandidate, decision: 'rejected' | 'undo') => void;
   onGoToSearch?: () => void;
   showScoreDetails?: boolean;
+  canClaim?: boolean;
+  myClaims?: Claim[];
+  // Present only for signed-in accounts: saves this search as a lost report.
+  onSaveReport?: () => Promise<void>;
 }
 
 export const ResultsView: React.FC<ResultsViewProps> = ({
@@ -25,10 +29,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onDecisionLogged,
   onGoToSearch,
   showScoreDetails = false,
+  canClaim = true,
+  myClaims = [],
+  onSaveReport,
 }) => {
   const [showAll, setShowAll] = useState(false);
-  const [requestingId, setRequestingId] = useState<string | null>(null);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [reportState, setReportState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [reportError, setReportError] = useState<string | null>(null);
   const [rejected, setRejected] = useState<Set<string>>(new Set());
 
   if (!searchResult) {
@@ -73,17 +80,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const { rankedCandidates, usedImageOnlyFallback, noStrongMatch } = searchResult;
   const visibleCandidates = showAll ? rankedCandidates : rankedCandidates.slice(0, 5);
 
-  const handleVerifyClick = async (cand: RankedCandidate) => {
-    setVerifyError(null);
-    setRequestingId(cand.itemId);
+  const handleSaveReport = async () => {
+    if (!onSaveReport) return;
+    setReportError(null);
+    setReportState('saving');
     try {
-      await onRequestVerification(cand.item, cand);
+      await onSaveReport();
+      setReportState('saved');
     } catch (err: unknown) {
-      setVerifyError(
-        err instanceof Error ? err.message : 'Could not record the verification request.',
-      );
-    } finally {
-      setRequestingId(null);
+      setReportError(err instanceof Error ? err.message : 'Could not save the report.');
+      setReportState('idle');
     }
   };
 
@@ -149,9 +155,34 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         </div>
       )}
 
-      {verifyError && (
-        <div role="alert" className="rounded-[16px] bg-[#FEF2F2] border border-[#E53935]/30 px-4 py-3 text-sm text-[#B91C1C]">
-          {verifyError}
+      {onSaveReport && (
+        <div
+          aria-label="Save lost report"
+          className="bg-white/85 rounded-[20px] px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[#333333] shadow-xs"
+        >
+          <div className="flex items-start gap-3 max-w-[640px]">
+            <BellRing className="w-4 h-4 text-[#6C5CE7] shrink-0 mt-0.5" />
+            <span>
+              {reportState === 'saved'
+                ? 'Saved. If a matching item is registered later, you will see it under My Reports.'
+                : 'Not here yet? Save this search as a lost report and you will be told if a matching item is registered later.'}
+            </span>
+          </div>
+          {reportState !== 'saved' && (
+            <button
+              type="button"
+              onClick={handleSaveReport}
+              disabled={reportState === 'saving'}
+              className="px-4 py-2 rounded-[14px] bg-[#6C5CE7] text-white text-xs font-semibold hover:bg-[#5D4CE0] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {reportState === 'saving' ? 'Saving...' : 'Save as lost report'}
+            </button>
+          )}
+          {reportError && (
+            <p role="alert" className="w-full text-xs text-[#B91C1C]">
+              {reportError}
+            </p>
+          )}
         </div>
       )}
 
@@ -166,7 +197,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             const confidence = getConfidenceLabel(cand.finalScore);
             const barColor =
               pct >= 75 ? 'bg-[#6C5CE7]' : pct >= 50 ? 'bg-[#F5C518]' : 'bg-[#94A3B8]';
-            const isPending = cand.item.verificationStatus === 'pending_verification';
+            const myPending = myClaims.some((c) => c.itemId === cand.itemId && c.status === 'pending');
             const isRejected = rejected.has(cand.itemId);
 
             return (
@@ -294,7 +325,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       </p>
 
                       <div className="flex flex-wrap items-center gap-2">
-                      {!isPending && (
+                      {!myPending && (
                         <button
                           type="button"
                           onClick={() => toggleReject(cand)}
@@ -313,23 +344,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           )}
                         </button>
                       )}
-                      {isRejected ? null : isPending ? (
-                        <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[14px] bg-[#F3EEFB] text-[#6C5CE7] text-xs font-semibold whitespace-nowrap shrink-0">
-                          <Clock className="w-3.5 h-3.5" />
-                          Pending verification
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={requestingId === cand.itemId}
-                          onClick={() => handleVerifyClick(cand)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[14px] border border-[#6C5CE7] text-[#6C5CE7] text-xs font-semibold hover:bg-[#6C5CE7] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {requestingId === cand.itemId
-                            ? 'Recording...'
-                            : 'This is mine, request verification'}
-                        </button>
+                      {!isRejected && (
+                        <ClaimButton
+                          item={cand.item}
+                          canClaim={canClaim}
+                          myClaims={myClaims}
+                          onClaim={(item, answer) => onRequestVerification(item, cand, answer)}
+                        />
                       )}
                       </div>
                     </div>

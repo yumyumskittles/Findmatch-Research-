@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { BellRing, Loader2 } from 'lucide-react';
 import type {
+  Claim,
   FoundItem,
+  LostReport,
   MatchConfig,
   PageId,
   RankedCandidate,
   SearchExecutionResult,
 } from './types';
-import { getAllFoundItems, saveFoundItem, saveVerificationEvent } from './lib/db';
+import {
+  getAllFoundItems,
+  getMyClaims,
+  getMyLostReports,
+  saveLostReport,
+  saveVerificationEvent,
+  setDbWriter,
+  submitClaim,
+} from './lib/db';
+import { createLostReport, unseenMatches } from './lib/lostReports';
+import { searchableItems } from './lib/matcher';
+import { MyReportsPage } from './components/MyReportsPage';
 import { storageModeLabel } from './lib/firebase';
 import { signOut, watchSession, type SessionUser } from './lib/auth';
 import { Navbar, ADMIN_PAGES } from './components/Navbar';
@@ -23,22 +36,43 @@ import { LoginPage } from './components/LoginPage';
 const ALPHA = 0.6;
 
 export default function App() {
-  const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
+  const [user, setUserState] = useState<SessionUser | null | undefined>(undefined);
+  const setUser = useCallback((u: SessionUser | null | undefined) => {
+    setDbWriter(u ? (u.isGuest ? 'guest' : u.role) : null, u?.email ?? '');
+    setUserState(u);
+  }, []);
   const [activePage, setActivePage] = useState<PageId>('search');
   const [matchConfig, setMatchConfig] = useState<MatchConfig>('combined');
   const [items, setItems] = useState<FoundItem[]>([]);
   const [latestResult, setLatestResult] = useState<SearchExecutionResult | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [myClaims, setMyClaims] = useState<Claim[]>([]);
+  const [myReports, setMyReports] = useState<LostReport[]>([]);
 
   const isAdmin = user?.role === 'admin';
-  const page: PageId = !isAdmin && ADMIN_PAGES.includes(activePage) ? 'search' : activePage;
+  const hasAccount = Boolean(user && !user.isGuest);
+  const page: PageId =
+    (!isAdmin && ADMIN_PAGES.includes(activePage)) || (!hasAccount && activePage === 'reports')
+      ? 'search'
+      : activePage;
 
-  useEffect(() => watchSession(setUser), []);
+  useEffect(() => watchSession(setUser), [setUser]);
 
   const refreshItems = useCallback(async () => {
     const loaded = await getAllFoundItems();
     setItems(loaded);
   }, []);
+
+  const refreshMine = useCallback(async () => {
+    const [claims, reports] = await Promise.all([getMyClaims(), getMyLostReports()]);
+    setMyClaims(claims);
+    setMyReports(reports);
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    refreshMine().catch(() => {});
+  }, [user, refreshMine]);
 
   useEffect(() => {
     if (!user) return;
@@ -59,6 +93,8 @@ export default function App() {
     setMatchConfig('combined');
     setItems([]);
     setLoadError(null);
+    setMyClaims([]);
+    setMyReports([]);
   };
 
   const logDecision = (
@@ -81,15 +117,29 @@ export default function App() {
     });
   };
 
-  const handleRequestVerification = async (item: FoundItem, candidate: RankedCandidate) => {
-    const updated: FoundItem = {
-      ...item,
-      verificationStatus: 'pending_verification',
-      verificationRequestedAt: new Date().toISOString(),
-    };
-    await saveFoundItem(updated);
+  const claimItem = async (item: FoundItem, answer: string) => {
+    if (!user || user.isGuest) throw new Error('Log in with an account to claim an item.');
+    await submitClaim(item.id, answer);
+    const [fresh] = await Promise.all([getAllFoundItems(), refreshMine()]);
+    setItems(fresh);
+    return fresh.find((i) => i.id === item.id) ?? item;
+  };
+
+  const handleSaveReport = async (result: SearchExecutionResult) => {
+    if (!user || user.isGuest) throw new Error('Log in with an account to save a lost report.');
+    await saveLostReport(createLostReport(result, user.email));
+    await refreshMine();
+  };
+
+  const newMatchCount = myReports.reduce((n, r) => n + unseenMatches(r).length, 0);
+
+  const handleRequestVerification = async (
+    item: FoundItem,
+    candidate: RankedCandidate,
+    answer: string,
+  ) => {
+    const updated = await claimItem(item, answer);
     logDecision(candidate, 'confirmed');
-    await refreshItems();
 
     setLatestResult((prev) => {
       if (!prev) return prev;
@@ -131,6 +181,25 @@ export default function App() {
               onLogout={handleLogout}
             />
 
+            {hasAccount && newMatchCount > 0 && page !== 'reports' && (
+              <div
+                role="status"
+                className="mb-6 rounded-[18px] bg-[#FFFBEB] border border-[#F5C518]/60 px-4 py-3 text-sm text-[#333333] flex flex-wrap items-center justify-between gap-3"
+              >
+                <span className="flex items-center gap-2">
+                  <BellRing className="w-4 h-4 text-[#B45309]" />
+                  A possible match was registered for your lost report.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('reports')}
+                  className="px-4 py-2 rounded-xl bg-[#6C5CE7] text-white text-xs font-semibold cursor-pointer"
+                >
+                  View match{newMatchCount === 1 ? '' : 'es'}
+                </button>
+              </div>
+            )}
+
             {loadError && (
               <div
                 role="alert"
@@ -147,6 +216,12 @@ export default function App() {
                   matchConfig={matchConfig}
                   onMatchConfigChange={setMatchConfig}
                   showModeSelector={isAdmin}
+                  canClaim={!user.isGuest}
+                  myClaims={myClaims}
+                  onClaimItem={async (item, answer) => {
+                    await claimItem(item, answer);
+                  }}
+                  onSaveReport={hasAccount ? handleSaveReport : undefined}
                   alpha={ALPHA}
                   latestResult={latestResult}
                   onSearchCompleted={setLatestResult}
@@ -157,7 +232,7 @@ export default function App() {
               )}
 
               {page === 'register' && isAdmin && (
-                <RegisterPage items={items} onItemsChanged={refreshItems} />
+                <RegisterPage items={items} alpha={ALPHA} onItemsChanged={refreshItems} />
               )}
 
               {page === 'results' && (
@@ -168,14 +243,35 @@ export default function App() {
                   onDecisionLogged={logDecision}
                   onGoToSearch={() => setActivePage('search')}
                   showScoreDetails={isAdmin}
+                  canClaim={!user.isGuest}
+                  myClaims={myClaims}
+                  onSaveReport={
+                    hasAccount && latestResult ? () => handleSaveReport(latestResult) : undefined
+                  }
                 />
               )}
 
-              {page === 'evaluation' && isAdmin && <EvaluationPage items={items} alpha={ALPHA} />}
+              {page === 'reports' && hasAccount && (
+                <MyReportsPage
+                  reports={myReports}
+                  items={items}
+                  myClaims={myClaims}
+                  onClaim={async (item, answer) => {
+                    await claimItem(item, answer);
+                  }}
+                  onChanged={refreshMine}
+                  onGoToSearch={() => setActivePage('search')}
+                />
+              )}
+
+              {page === 'evaluation' && isAdmin && (
+                <EvaluationPage items={searchableItems(items, true)} alpha={ALPHA} />
+              )}
 
               {page === 'admin' && isAdmin && (
                 <AdminPage
                   user={user}
+                  items={items}
                   onNavigate={setActivePage}
                   onDataChanged={async () => {
                     setLatestResult(null);

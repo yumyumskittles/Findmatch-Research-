@@ -115,6 +115,7 @@ export async function runEvaluation(params: {
     for (const config of EVAL_CONFIGS) {
       onProgress?.(done, total, `${q.label} · ${q.condition} · ${config}`);
       const result = await executeLostItemSearch({
+        includeReturned: true,
         processedQuery: processed,
         queryDescription: q.description,
         items,

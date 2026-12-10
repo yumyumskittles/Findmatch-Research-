@@ -1,0 +1,104 @@
+rules_version = '2';
+
+// Security rules for Firebase mode. Paste into Firebase console > Firestore > Rules.
+// Put the same owner emails here as in VITE_ADMIN_EMAILS.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myEmail() {
+      return request.auth.token.email;
+    }
+
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && myEmail() in ['bccresearchadmin@usjr.edu.ph'];
+    }
+
+    function isGuest() {
+      return request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function myAccount() {
+      return get(/databases/$(database)/documents/accounts/$(myEmail())).data;
+    }
+
+    function isAdmin() {
+      return isOwner()
+        || (signedIn()
+            && myEmail() != null
+            && exists(/databases/$(database)/documents/accounts/$(myEmail()))
+            && myAccount().role == 'admin'
+            && myAccount().get('removed', false) != true);
+    }
+
+    match /accounts/{email} {
+      allow read: if isAdmin() || (signedIn() && email == myEmail());
+      allow create: if isAdmin()
+        || (signedIn() && email == myEmail()
+            && request.resource.data.role == 'user'
+            && !('removed' in request.resource.data));
+      allow update, delete: if isAdmin();
+    }
+
+    match /foundItems/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isAdmin();
+      // Users may only flag an item as claimed; guests may only read.
+      allow update: if isAdmin()
+        || (signedIn() && !isGuest()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['verificationStatus', 'verificationRequestedAt'])
+            && request.resource.data.verificationStatus == 'pending_verification');
+    }
+
+    match /searchLogs/{id} {
+      allow create: if signedIn();
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /verifications/{id} {
+      allow create: if signedIn();
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /evalQueries/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // Claims: a student files one with their answer; only admins see all and decide.
+    match /claims/{id} {
+      allow create: if signedIn() && !isGuest()
+        && request.resource.data.claimantEmail == myEmail()
+        && request.resource.data.status == 'pending';
+      allow read: if isAdmin() || (signedIn() && resource.data.claimantEmail == myEmail());
+      allow update, delete: if isAdmin();
+    }
+
+    // Hidden details and ID photos: admins only.
+    match /itemSecrets/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // Lost reports: owners create, read, close and delete their own; admins add matches.
+    match /lostReports/{id} {
+      allow create: if signedIn() && !isGuest()
+        && request.resource.data.ownerEmail == myEmail()
+        && request.resource.data.status == 'open'
+        && request.resource.data.matches.size() == 0;
+      allow read: if isAdmin() || (signedIn() && resource.data.ownerEmail == myEmail());
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.ownerEmail == myEmail()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'seenMatchIds']));
+      allow delete: if isAdmin() || (signedIn() && resource.data.ownerEmail == myEmail());
+    }
+
+    match /meta/{id} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

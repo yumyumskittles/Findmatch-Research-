@@ -132,7 +132,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
       return;
     }
     if (queries.length === 0) {
-      setError('Add or generate at least one test query first.');
+      setError('Add at least one test query first.');
       return;
     }
     setBusy('Starting evaluation...');
@@ -301,7 +301,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
             csvText,
             photos,
             items,
-            existingQueryIds: queries.map((q) => q.id),
+            existingQueries: queries,
             onProgress,
           });
           await refreshQueries();

@@ -1,15 +1,24 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  EyeOff,
   FolderPlus,
+  IdCard,
   ImagePlus,
   Loader2,
   RefreshCw,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { ITEM_CATEGORIES, type FoundItem, type ItemCategory } from '../types';
+import {
+  ITEM_CATEGORIES,
+  PHOTO_CATEGORIES,
+  PRIVATE_ID_CATEGORY,
+  type FoundItem,
+  type ItemCategory,
+  type ItemSecret,
+} from '../types';
 import {
   ImageValidationError,
   INVALID_IMAGE_ERROR,
@@ -18,15 +27,27 @@ import {
 } from '../lib/imageProcessor';
 import {
   indexFoundItemFromProcessed,
+  needsFingerprintUpdate,
   registerFoundItem,
+  updateFingerprint,
   reindexFoundItem,
 } from '../lib/matcher';
-import { deleteFoundItem, getAllEvaluationQueries, getAllFoundItems, saveFoundItem } from '../lib/db';
+import {
+  deleteFoundItem,
+  getAllEvaluationQueries,
+  getAllFoundItems,
+  getAllItemSecrets,
+  saveFoundItem,
+  saveItemSecret,
+} from '../lib/db';
+import { registerIdCard } from '../lib/idCards';
+import { checkLostReports } from '../lib/lostReports';
 import { FOUND_CSV_COLUMNS, INCLUDED_DATASET, importFoundItems, loadIncludedDataset } from '../lib/datasetImport';
 import { CsvImportCard } from './CsvImportCard';
 
 interface RegisterPageProps {
   items: FoundItem[];
+  alpha: number;
   onItemsChanged: () => Promise<void>;
 }
 
@@ -42,8 +63,72 @@ interface BulkDraftRow {
 
 export const RegisterPage: React.FC<RegisterPageProps> = ({
   items,
+  alpha,
   onItemsChanged,
 }) => {
+  const [secrets, setSecrets] = useState<Map<string, ItemSecret>>(new Map());
+  const [reportNotice, setReportNotice] = useState<string | null>(null);
+  const [fingerprintProgress, setFingerprintProgress] = useState<string | null>(null);
+  const outdated = items.filter(needsFingerprintUpdate);
+
+  const handleUpdateFingerprints = async () => {
+    try {
+      for (let i = 0; i < outdated.length; i++) {
+        setFingerprintProgress(`Updating ${outdated[i].id} (${i + 1}/${outdated.length})...`);
+        await updateFingerprint(outdated[i]);
+      }
+      await onItemsChanged();
+      setFingerprintProgress(null);
+    } catch (err: unknown) {
+      setFingerprintProgress(`Stopped: ${err instanceof Error ? err.message : 'could not update'}`);
+    }
+  };
+  const [editingSecretId, setEditingSecretId] = useState<string | null>(null);
+  const [secretDraft, setSecretDraft] = useState('');
+
+  useEffect(() => {
+    getAllItemSecrets()
+      .then((all) => setSecrets(new Map(all.map((s) => [s.id, s]))))
+      .catch(() => {});
+  }, [items]);
+
+  // After any new items are saved: tell students whose lost reports now match.
+  const afterItemsAdded = async (idsBefore: Set<string>) => {
+    await onItemsChanged();
+    const all = await getAllFoundItems();
+    const newIds = all.filter((i) => !idsBefore.has(i.id)).map((i) => i.id);
+    if (newIds.length === 0) return;
+    try {
+      const found = await checkLostReports({
+        newItemIds: newIds,
+        allItems: all,
+        alpha,
+        onProgress: setReportNotice,
+      });
+      setReportNotice(
+        found > 0
+          ? `${found} new item(s) match a student's lost report. They will see it when they log in.`
+          : null,
+      );
+    } catch (err: unknown) {
+      setReportNotice(
+        `Items saved, but lost reports could not be checked: ${err instanceof Error ? err.message : 'unknown error'}`,
+      );
+    }
+  };
+
+  const saveSecretDetail = async (item: FoundItem) => {
+    setListError(null);
+    try {
+      const prev = secrets.get(item.id);
+      await saveItemSecret({ id: item.id, hiddenDetail: secretDraft, privatePhoto: prev?.privatePhoto });
+      const all = await getAllItemSecrets();
+      setSecrets(new Map(all.map((s) => [s.id, s])));
+      setEditingSecretId(null);
+    } catch (err: unknown) {
+      setListError(err instanceof Error ? err.message : 'Could not save the hidden detail.');
+    }
+  };
   const singleInputRef = useRef<HTMLInputElement>(null);
   const bulkInputRef = useRef<HTMLInputElement>(null);
 
@@ -56,6 +141,9 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [locationFound, setLocationFound] = useState('');
   const [dateFound, setDateFound] = useState(today);
   const [description, setDescription] = useState('');
+  const [hiddenDetail, setHiddenDetail] = useState('');
+  const [nameOnId, setNameOnId] = useState('');
+  const isIdCard = category === PRIVATE_ID_CATEGORY;
   const [singleError, setSingleError] = useState<string | null>(null);
   const [singleSuccess, setSingleSuccess] = useState<string | null>(null);
   const [savingSingle, setSavingSingle] = useState(false);
@@ -68,15 +156,16 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     setDatasetError(null);
     setDatasetResult(null);
     setDatasetProgress('Starting...');
+    const idsBefore = new Set(items.map((i) => i.id));
     try {
       const queries = await getAllEvaluationQueries();
       const { found, queries: q } = await loadIncludedDataset({
         existingItems: items,
-        existingQueryIds: queries.map((x) => x.id),
+        existingQueries: queries,
         getItems: getAllFoundItems,
         onProgress: setDatasetProgress,
       });
-      await onItemsChanged();
+      await afterItemsAdded(idsBefore);
       setDatasetResult(
         `Added ${found.imported} found item(s) and ${q.imported} test query(ies).` +
           (found.skipped.length + q.skipped.length > 0
@@ -125,13 +214,34 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     setSingleError(null);
     setSingleSuccess(null);
 
-    if (!singleFile) {
+    if (!singleFile && !isIdCard) {
       setSingleError(INVALID_IMAGE_ERROR);
       return;
     }
 
     setSavingSingle(true);
+    const idsBefore = new Set(items.map((i) => i.id));
     try {
+      if (isIdCard) {
+        const saved = await registerIdCard({
+          nameOnId,
+          photo: singleFile,
+          description,
+          hiddenDetail,
+          locationFound,
+          dateFound,
+        });
+        await onItemsChanged();
+        setSingleSuccess(`Registered ${saved.id}: ID card for ${saved.nameOnId}. Students see the name only.`);
+        setSingleFile(null);
+        setSinglePreview(null);
+        setDescription('');
+        setLocationFound('');
+        setHiddenDetail('');
+        setNameOnId('');
+        return;
+      }
+      if (!singleFile) throw new Error(INVALID_IMAGE_ERROR);
       const saved = await registerFoundItem({
         file: singleFile,
         category,
@@ -139,7 +249,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
         locationFound,
         dateFound,
       });
-      await onItemsChanged();
+      if (hiddenDetail.trim()) await saveItemSecret({ id: saved.id, hiddenDetail });
+      await afterItemsAdded(idsBefore);
       setSingleSuccess(
         `Registered ${saved.id} (${saved.category}) with ${saved.visualProfile.distinctive_marks.length} extracted distinctive mark(s).`,
       );
@@ -147,6 +258,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       setSinglePreview(null);
       setDescription('');
       setLocationFound('');
+      setHiddenDetail('');
     } catch (err: unknown) {
       setSingleError(
         err instanceof Error ? err.message : 'Failed to register found item.',
@@ -192,6 +304,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const handleSaveBulk = async () => {
     if (bulkRows.length === 0) return;
     setBulkError(null);
+    const idsBefore = new Set(items.map((i) => i.id));
 
     try {
       for (let i = 0; i < bulkRows.length; i++) {
@@ -207,7 +320,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       }
       setBulkRows([]);
       setBulkProgress(null);
-      await onItemsChanged();
+      await afterItemsAdded(idsBefore);
     } catch (err: unknown) {
       setBulkProgress(null);
       setBulkError(
@@ -282,6 +395,29 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
 
       </div>
 
+      {outdated.length > 0 && (
+        <div role="status" aria-label="Update photo fingerprints" className="rounded-[16px] bg-[#EFF6FF] border border-[#93C5FD] px-4 py-3 text-sm text-[#333333] flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {fingerprintProgress ??
+              `${outdated.length} item(s) were registered before object cropping was added. Update them once so students' searches stay fast and accurate.`}
+          </span>
+          <button
+            type="button"
+            onClick={handleUpdateFingerprints}
+            disabled={fingerprintProgress !== null && fingerprintProgress.startsWith('Updating')}
+            className="px-4 py-2 rounded-xl bg-[#6C5CE7] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+          >
+            Update {outdated.length} item(s)
+          </button>
+        </div>
+      )}
+
+      {reportNotice && (
+        <div role="status" className="rounded-[16px] bg-[#FFFBEB] border border-[#F5C518]/60 px-4 py-3 text-sm text-[#333333]">
+          {reportNotice}
+        </div>
+      )}
+
       {/* Single Item Form */}
       <form
         onSubmit={handleSaveSingle}
@@ -338,7 +474,9 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                     <ImagePlus className="w-6 h-6" />
                   </div>
                   <p className="font-medium text-[#111111] text-sm">
-                    Select Found Item Photo (Required)
+                    {isIdCard
+                      ? 'Photo of the ID (optional, only admins see it)'
+                      : 'Select Found Item Photo (Required)'}
                   </p>
                   <p className="text-xs text-[#6B6B80] mt-1">JPG / JPEG or PNG</p>
                 </>
@@ -374,7 +512,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 >
                   {ITEM_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
-                      {cat}
+                      {cat === PRIVATE_ID_CATEGORY ? 'ID card (name only, private)' : cat}
                     </option>
                   ))}
                 </select>
@@ -414,6 +552,25 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
               </div>
             </div>
 
+            {isIdCard && (
+              <div className="rounded-xl bg-[#F3EEFB] p-4 space-y-2">
+                <label htmlFor="reg-name-on-id" className="flex items-center gap-1.5 text-xs font-semibold text-[#333333]">
+                  <IdCard className="w-3.5 h-3.5 text-[#6C5CE7]" /> Full name printed on the ID (required)
+                </label>
+                <input
+                  id="reg-name-on-id"
+                  type="text"
+                  value={nameOnId}
+                  onChange={(e) => setNameOnId(e.target.value)}
+                  placeholder="e.g. Maria Santos"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2DAF5] bg-white text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7]"
+                />
+                <p className="text-[11px] text-[#6B6B80]">
+                  Students find IDs by typing their full name. They see the name, place and date only, never the photo.
+                </p>
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="reg-description"
@@ -429,6 +586,24 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 placeholder="Note distinctive details like stickers, scratches, initials, brand, or wear..."
                 className="w-full px-4 py-3 rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7] resize-none"
               />
+            </div>
+
+            <div>
+              <label htmlFor="reg-hidden-detail" className="flex items-center gap-1.5 text-xs font-semibold text-[#333333] mb-1.5">
+                <EyeOff className="w-3.5 h-3.5 text-[#6C5CE7]" /> Hidden detail{' '}
+                <span className="font-normal text-[#6B6B80]">(optional, only admins see this)</span>
+              </label>
+              <input
+                id="reg-hidden-detail"
+                type="text"
+                value={hiddenDetail}
+                onChange={(e) => setHiddenDetail(e.target.value)}
+                placeholder={isIdCard ? 'e.g. last 4 digits of the ID number' : 'e.g. name written inside the cap, small dent at the bottom'}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7]"
+              />
+              <p className="mt-1 text-[11px] text-[#6B6B80]">
+                Leave this out of the description. People who claim the item must describe it, and you compare their answer.
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -488,7 +663,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
         title="Import Found Items from CSV"
         idPrefix="found-import"
         columns={FOUND_CSV_COLUMNS}
-        optionalColumns={['location', 'date']}
+        optionalColumns={['location', 'date', 'hidden_detail']}
         description={
           <>
             Register a whole dataset at once. Choose the CSV file and all the photos it lists. Each row becomes one found item;
@@ -497,6 +672,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           </>
         }
         onImport={async (csvText, photos, onProgress) => {
+          const idsBefore = new Set(items.map((i) => i.id));
           const report = await importFoundItems({
             csvText,
             photos,
@@ -505,7 +681,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
             defaultDate: bulkDateDefault,
             onProgress,
           });
-          await onItemsChanged();
+          await afterItemsAdded(idsBefore);
           return report;
         }}
       />
@@ -613,7 +789,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                         }
                         className="w-full px-2.5 py-2 rounded-xl border border-[#E2DAF5] bg-white text-xs"
                       >
-                        {ITEM_CATEGORIES.map((c) => (
+                        {PHOTO_CATEGORIES.map((c) => (
                           <option key={c} value={c}>
                             {c}
                           </option>
@@ -733,12 +909,29 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
               >
                 <div>
                   <div className="relative h-44 rounded-[16px] overflow-hidden bg-[#F3EEFB]">
-                    <img
-                      src={item.imageDataUrl}
-                      alt={`${item.category} ${item.id}`}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                    {item.imageDataUrl || secrets.get(item.id)?.privatePhoto ? (
+                      <img
+                        src={item.imageDataUrl || secrets.get(item.id)?.privatePhoto}
+                        alt={`${item.category} ${item.id}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#6C5CE7]">
+                        <IdCard className="w-10 h-10" />
+                        <span className="text-xs text-[#6B6B80]">No photo</span>
+                      </div>
+                    )}
+                    {item.category === PRIVATE_ID_CATEGORY && (
+                      <span className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-white/90 text-[#6C5CE7] text-[11px] font-semibold">
+                        Private: students see the name only
+                      </span>
+                    )}
+                    {item.verificationStatus === 'returned' && (
+                      <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#16A34A] text-white text-[11px] font-semibold">
+                        Returned
+                      </span>
+                    )}
                     <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#111111]/80 text-white text-xs font-mono-tabular font-semibold">
                       {item.id}
                     </span>
@@ -760,19 +953,71 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                       <span className="font-mono-tabular shrink-0">{item.dateFound}</span>
                     </div>
 
+                    {item.nameOnId && (
+                      <p className="text-sm font-semibold text-[#111111]">{item.nameOnId}</p>
+                    )}
                     <p className="text-xs text-[#333333] line-clamp-2 leading-relaxed">
                       {item.description || item.visualProfile.caption}
                     </p>
 
-                    <p className="text-[11px] text-[#6B6B80] font-mono-tabular">
-                      {item.visualProfile.distinctive_marks.length} mark(s) extracted ·{' '}
-                      {item.textEmbedding.length}d embedding
-                    </p>
+                    {item.category !== PRIVATE_ID_CATEGORY && (
+                      <p className="text-[11px] text-[#6B6B80] font-mono-tabular">
+                        {item.visualProfile.distinctive_marks.length} mark(s) extracted ·{' '}
+                        {item.textEmbedding.length}d embedding
+                      </p>
+                    )}
+
+                    {editingSecretId === item.id ? (
+                      <div className="flex gap-2 pt-1">
+                        <label htmlFor={`secret-${item.id}`} className="sr-only">
+                          Hidden detail for {item.id}
+                        </label>
+                        <input
+                          id={`secret-${item.id}`}
+                          type="text"
+                          value={secretDraft}
+                          onChange={(e) => setSecretDraft(e.target.value)}
+                          placeholder="Hidden detail"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#E2DAF5] bg-[#FAF8FE] text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => saveSecretDetail(item)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#6C5CE7] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingSecretId(null)}
+                          className="px-2 py-1.5 rounded-lg text-[#6B6B80] text-xs cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSecretDraft(secrets.get(item.id)?.hiddenDetail ?? '');
+                          setEditingSecretId(item.id);
+                        }}
+                        aria-label={`Edit hidden detail for ${item.id}`}
+                        className="flex items-start gap-1.5 text-left text-[11px] text-[#166534] hover:underline cursor-pointer"
+                      >
+                        <EyeOff className="w-3 h-3 mt-0.5 shrink-0" />
+                        <span>
+                          {secrets.get(item.id)?.hiddenDetail
+                            ? `Hidden: ${secrets.get(item.id)?.hiddenDetail}`
+                            : 'Add a hidden detail'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 <div className="pt-3 border-t border-[#ECE6F8] flex flex-wrap items-center justify-between gap-2">
-                  {item.verificationStatus === 'pending_verification' && (
+                  {item.verificationStatus !== 'available' && (
                     <button
                       type="button"
                       onClick={() => handleMarkAvailable(item)}
@@ -782,6 +1027,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                       <span>Mark available</span>
                     </button>
                   )}
+                  {item.category !== PRIVATE_ID_CATEGORY && (
                   <button
                     type="button"
                     disabled={reindexingId === item.id}
@@ -795,6 +1041,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                     />
                     <span>{reindexingId === item.id ? 'Re-indexing...' : 'Re-index'}</span>
                   </button>
+                  )}
 
                   <button
                     type="button"

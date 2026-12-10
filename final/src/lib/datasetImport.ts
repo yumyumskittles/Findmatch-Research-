@@ -2,7 +2,7 @@ import type { EvaluationQuery, FoundItem, ItemCategory } from '../types';
 import { normalizeCategory } from './similarity';
 import { validateAndPreprocessImage } from './imageProcessor';
 import { indexFoundItemFromProcessed } from './matcher';
-import { saveEvaluationQuery } from './db';
+import { saveEvaluationQuery, saveItemSecret } from './db';
 
 export type CsvRow = Record<string, string>;
 
@@ -119,7 +119,7 @@ export async function importFoundItems(params: {
     try {
       const processed = await validateAndPreprocessImage(file);
       const category: ItemCategory = normalizeCategory(row.category);
-      await indexFoundItemFromProcessed({
+      const saved = await indexFoundItemFromProcessed({
         processed,
         category,
         description: row.description,
@@ -127,6 +127,7 @@ export async function importFoundItems(params: {
         dateFound: row.date || params.defaultDate,
         datasetKey: key,
       });
+      if (row.hidden_detail?.trim()) await saveItemSecret({ id: saved.id, hiddenDetail: row.hidden_detail });
       usedKeys.add(key);
       report.imported++;
     } catch (err) {
@@ -140,13 +141,18 @@ export async function importEvaluationQueries(params: {
   csvText: string;
   photos: File[];
   items: FoundItem[];
-  existingQueryIds: string[];
+  existingQueries: EvaluationQuery[];
   onProgress?: (msg: string) => void;
 }): Promise<ImportReport> {
   const rows = parseCsv(params.csvText);
   requireColumns(rows, QUERY_CSV_COLUMNS);
   const photos = fileMap(params.photos);
-  const existing = new Set(params.existingQueryIds);
+  const itemIds = new Set(params.items.map((i) => i.id));
+  // A query counts as already added only while the item it points to still exists;
+  // otherwise it is re-linked to the newly registered item.
+  const existing = new Set(
+    params.existingQueries.filter((q) => itemIds.has(q.expectedItemId)).map((q) => q.id),
+  );
   const report: ImportReport = { imported: 0, skipped: [] };
 
   for (let i = 0; i < rows.length; i++) {
@@ -216,7 +222,7 @@ async function fetchPhotos(base: string, folder: string, csvText: string): Promi
 
 export async function loadIncludedDataset(params: {
   existingItems: FoundItem[];
-  existingQueryIds: string[];
+  existingQueries: EvaluationQuery[];
   getItems: () => Promise<FoundItem[]>;
   onProgress?: (msg: string) => void;
 }): Promise<{ found: ImportReport; queries: ImportReport }> {
@@ -239,7 +245,7 @@ export async function loadIncludedDataset(params: {
     csvText: queryCsv,
     photos: queryPhotos,
     items,
-    existingQueryIds: params.existingQueryIds,
+    existingQueries: params.existingQueries,
     onProgress: params.onProgress,
   });
   return { found, queries };

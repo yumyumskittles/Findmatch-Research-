@@ -19,6 +19,7 @@ const ALL_NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'search', label: 'Search' },
   { id: 'register', label: 'Register Item' },
   { id: 'results', label: 'Results' },
+  { id: 'reports', label: 'My Reports' },
   { id: 'evaluation', label: 'Evaluation' },
   { id: 'admin', label: 'Admin' },
   { id: 'about', label: 'About' },
@@ -35,7 +36,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const isAdmin = user.role === 'admin';
-  const NAV_ITEMS = ALL_NAV_ITEMS.filter((i) => isAdmin || !ADMIN_PAGES.includes(i.id));
+  const NAV_ITEMS = ALL_NAV_ITEMS.filter(
+    (i) =>
+      (isAdmin || !ADMIN_PAGES.includes(i.id)) && !(user.isGuest && i.id === 'reports'),
+  );
 
   const handleSelect = (page: PageId) => {
     onNavigate(page);
@@ -93,7 +97,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Zone 2: Center Navigation Links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden min-[900px]:flex items-center gap-8"
+          className={`hidden items-center gap-8 ${isAdmin ? 'min-[1536px]:flex' : user.isGuest ? 'min-[900px]:flex' : 'min-[1024px]:flex'}`}
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activePage === item.id;
@@ -128,7 +132,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ShieldCheck className="w-3 h-3" /> Admin
               </span>
             )}
-            <span className="max-w-[160px] truncate" title={user.email}>{user.email}</span>
+            <span className={`max-w-[160px] truncate ${user.isGuest ? '' : 'hidden min-[1200px]:inline'}`} title={user.email}>{user.email}</span>
           </div>
           <button
             type="button"
