@@ -2,6 +2,7 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   type Auth,
@@ -15,6 +16,14 @@ export interface SessionUser {
   uid: string;
   email: string;
   role: Role;
+  isGuest?: boolean;
+}
+
+export const GUEST_LABEL = 'Guest';
+const GUEST_KEY = 'findmatch_guest';
+
+function guestSession(uid = 'guest'): SessionUser {
+  return { uid, email: GUEST_LABEL, role: 'user', isGuest: true };
 }
 
 // Developer (admin) accounts: any account whose email is listed here.
@@ -152,7 +161,21 @@ export async function signIn(email: string, password: string): Promise<SessionUs
   return toSession(clean, clean);
 }
 
+export async function signInAsGuest(): Promise<SessionUser> {
+  if (isFirebaseConfigured) {
+    try {
+      const cred = await signInAnonymously(firebaseAuth());
+      return guestSession(cred.user.uid);
+    } catch {
+      // Anonymous sign-in is not enabled in Firebase; fall back to a browser-only guest.
+    }
+  }
+  localStorage.setItem(GUEST_KEY, '1');
+  return guestSession();
+}
+
 export async function signOut(): Promise<void> {
+  localStorage.removeItem(GUEST_KEY);
   if (isFirebaseConfigured) {
     await firebaseSignOut(firebaseAuth());
     return;
@@ -162,10 +185,16 @@ export async function signOut(): Promise<void> {
 
 /** Calls back with the signed-in user (or null) now and whenever it changes. */
 export function watchSession(callback: (user: SessionUser | null) => void): () => void {
+  if (localStorage.getItem(GUEST_KEY)) {
+    callback(guestSession());
+    return () => {};
+  }
   if (isFirebaseConfigured) {
-    return onAuthStateChanged(firebaseAuth(), (u) =>
-      callback(u ? toSession(u.uid, u.email || '') : null),
-    );
+    return onAuthStateChanged(firebaseAuth(), (u) => {
+      if (!u) callback(null);
+      else if (u.isAnonymous) callback(guestSession(u.uid));
+      else callback(toSession(u.uid, u.email || ''));
+    });
   }
   let active = true;
   const email = localStorage.getItem(SESSION_KEY);

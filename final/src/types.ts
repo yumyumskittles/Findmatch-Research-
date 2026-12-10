@@ -6,6 +6,11 @@ export type ItemCategory =
   | 'bag'
   | 'charger'
   | 'ID holder'
+  | 'phone'
+  | 'eyeglasses'
+  | 'cup'
+  | 'wallet'
+  | 'keys'
   | 'other';
 
 export const ITEM_CATEGORIES: ItemCategory[] = [
@@ -14,6 +19,11 @@ export const ITEM_CATEGORIES: ItemCategory[] = [
   'bag',
   'charger',
   'ID holder',
+  'phone',
+  'eyeglasses',
+  'cup',
+  'wallet',
+  'keys',
   'other',
 ];
 
@@ -63,7 +73,7 @@ export interface FoundItem {
   textEmbedding: number[];
   verificationStatus: 'available' | 'pending_verification';
   verificationRequestedAt?: string;
-  sampleKey?: string;
+  datasetKey?: string;
 }
 
 export interface VerificationEvent {

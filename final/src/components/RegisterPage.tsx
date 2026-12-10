@@ -21,7 +21,9 @@ import {
   registerFoundItem,
   reindexFoundItem,
 } from '../lib/matcher';
-import { deleteFoundItem, saveFoundItem } from '../lib/db';
+import { deleteFoundItem, getAllEvaluationQueries, getAllFoundItems, saveFoundItem } from '../lib/db';
+import { FOUND_CSV_COLUMNS, INCLUDED_DATASET, importFoundItems, loadIncludedDataset } from '../lib/datasetImport';
+import { CsvImportCard } from './CsvImportCard';
 
 interface RegisterPageProps {
   items: FoundItem[];
@@ -57,6 +59,36 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [singleError, setSingleError] = useState<string | null>(null);
   const [singleSuccess, setSingleSuccess] = useState<string | null>(null);
   const [savingSingle, setSavingSingle] = useState(false);
+
+  const [datasetProgress, setDatasetProgress] = useState<string | null>(null);
+  const [datasetResult, setDatasetResult] = useState<string | null>(null);
+  const [datasetError, setDatasetError] = useState<string | null>(null);
+
+  const handleLoadDataset = async () => {
+    setDatasetError(null);
+    setDatasetResult(null);
+    setDatasetProgress('Starting...');
+    try {
+      const queries = await getAllEvaluationQueries();
+      const { found, queries: q } = await loadIncludedDataset({
+        existingItems: items,
+        existingQueryIds: queries.map((x) => x.id),
+        getItems: getAllFoundItems,
+        onProgress: setDatasetProgress,
+      });
+      await onItemsChanged();
+      setDatasetResult(
+        `Added ${found.imported} found item(s) and ${q.imported} test query(ies).` +
+          (found.skipped.length + q.skipped.length > 0
+            ? ` Skipped ${found.skipped.length + q.skipped.length} already-loaded row(s).`
+            : ''),
+      );
+    } catch (err: unknown) {
+      setDatasetError(err instanceof Error ? err.message : 'Could not load the dataset.');
+    } finally {
+      setDatasetProgress(null);
+    }
+  };
 
   // Bulk-upload state
   const [bulkRows, setBulkRows] = useState<BulkDraftRow[]>([]);
@@ -427,6 +459,56 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           </div>
         </div>
       </form>
+
+      <section
+        aria-label="Included dataset"
+        className="bg-white rounded-[24px] p-6 md:p-8 shadow-[0_18px_40px_rgba(60,70,120,0.08)] flex flex-wrap items-center gap-4 justify-between"
+      >
+        <div className="max-w-[720px]">
+          <h2 className="font-display text-xl font-semibold text-[#111111]">Included Dataset</h2>
+          <p className="mt-1 text-sm text-[#6B6B80] leading-relaxed">
+            {INCLUDED_DATASET.name}: 50 everyday objects (5 look-alikes in each of 10 groups). Loads 50 found items here and 50
+            test queries on the Evaluation page. Takes a few minutes; already-loaded items are skipped.
+          </p>
+          {datasetProgress && <p role="status" className="mt-2 text-sm text-[#6C5CE7]">{datasetProgress}</p>}
+          {datasetResult && <p className="mt-2 text-sm text-[#166534] font-medium">{datasetResult}</p>}
+          {datasetError && <p role="alert" className="mt-2 text-sm text-[#B91C1C]">{datasetError}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={handleLoadDataset}
+          disabled={datasetProgress !== null}
+          className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#6C5CE7] text-white text-sm font-semibold hover:bg-[#5D4CE0] transition-colors cursor-pointer disabled:opacity-50"
+        >
+          Load included dataset
+        </button>
+      </section>
+
+      <CsvImportCard
+        title="Import Found Items from CSV"
+        idPrefix="found-import"
+        columns={FOUND_CSV_COLUMNS}
+        optionalColumns={['location', 'date']}
+        description={
+          <>
+            Register a whole dataset at once. Choose the CSV file and all the photos it lists. Each row becomes one found item;
+            <code className="font-mono-tabular"> item_key</code> is your own ID for the object, used to link test queries to it.
+            Rows whose item_key is already registered are skipped.
+          </>
+        }
+        onImport={async (csvText, photos, onProgress) => {
+          const report = await importFoundItems({
+            csvText,
+            photos,
+            existingItems: items,
+            defaultLocation: bulkLocationDefault,
+            defaultDate: bulkDateDefault,
+            onProgress,
+          });
+          await onItemsChanged();
+          return report;
+        }}
+      />
 
       {/* Bulk Upload Card */}
       <div className="bg-white rounded-[24px] p-6 md:p-9 shadow-[0_18px_40px_rgba(60,70,120,0.08)] space-y-5">

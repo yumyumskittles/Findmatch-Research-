@@ -17,6 +17,7 @@ internet). After that the browser caches them.
 ## Accounts
 - Everyone must log in. **Create account** on the login screen, then **Log in**.
   **Log out** is at the top right (or in the menu on small screens).
+- **Continue as guest** on the login screen gives user-side access with no account.
 - **User** accounts (students) see Search, Results and About only.
 - **Admin** accounts (developers / lost-and-found staff) also see Register Item and
   Evaluation, the score breakdown and the matching-mode selector.
@@ -28,9 +29,17 @@ internet). After that the browser caches them.
   Firebase console).
 
 ## Dataset
-The app ships with no test data. Admins add the found items from your dataset on
-Register Item (single or bulk), and the lost-item query photos on Evaluation with
-"Add test query", choosing the found item each query really belongs to.
+The app ships with no data in the database. Admins load a dataset two ways:
+- **CSV import (fastest):** Register Item, then "Import Found Items from CSV"
+  (columns `filename, item_key, category, description`, optional `location, date`).
+  Then Evaluation, then "Import Test Queries from CSV" (columns
+  `filename, item_key, description`, optional `condition`). Select the CSV and all
+  photos it lists. `item_key` links each query to its found item.
+- **By hand:** Register Item (single or bulk photos) and Evaluation, then "Add test query".
+
+A ready-made 50-item set is included: as admin, open Register Item and click
+**Load included dataset**. The files are in `public/datasets/core50/` (CORe50, CC BY 4.0): see
+`public/datasets/core50/README.md`.
 
 ## Storage
 - **Local Mode (default):** with no `.env` file every record is kept in the browser

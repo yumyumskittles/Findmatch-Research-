@@ -159,6 +159,11 @@ const CATEGORY_PROMPTS: Array<[string, string]> = [
   ['bag', 'a photo of a backpack or bag'],
   ['charger', 'a photo of a phone charger or cable'],
   ['ID holder', 'a photo of an ID card holder or lanyard'],
+  ['phone', 'a photo of a mobile phone'],
+  ['eyeglasses', 'a photo of eyeglasses or sunglasses'],
+  ['cup', 'a photo of a cup or mug'],
+  ['wallet', 'a photo of a wallet or purse'],
+  ['keys', 'a photo of keys or a keychain'],
   ['other', 'a photo of a personal belonging'],
 ];
 

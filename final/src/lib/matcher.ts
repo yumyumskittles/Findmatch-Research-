@@ -54,11 +54,11 @@ export async function indexFoundItemFromProcessed(params: {
   locationFound: string;
   dateFound: string;
   existingItem?: FoundItem;
-  sampleKey?: string;
+  datasetKey?: string;
 }): Promise<FoundItem> {
   const { processed, category, description, locationFound, dateFound, existingItem } =
     params;
-  const sampleKey = params.sampleKey ?? existingItem?.sampleKey;
+  const datasetKey = params.datasetKey ?? existingItem?.datasetKey;
 
   const profileCacheKey = `profile::${processed.imageHash}::${description.trim()}`;
   let visualProfile = await getCacheValue<VisualProfile>(profileCacheKey);
@@ -93,7 +93,7 @@ export async function indexFoundItemFromProcessed(params: {
     textEmbedding,
     verificationStatus: existingItem?.verificationStatus || 'available',
     verificationRequestedAt: existingItem?.verificationRequestedAt,
-    sampleKey,
+    datasetKey,
   };
 
   await saveFoundItem(item);

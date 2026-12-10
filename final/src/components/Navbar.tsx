@@ -217,7 +217,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             <div className="pt-6 border-t border-[#6C5CE7]/15 text-xs text-[#6B6B80] space-y-1">
-              <p className="font-medium text-[#333333]">{user.email} ({isAdmin ? 'admin' : 'user'})</p>
+              <p className="font-medium text-[#333333]">{user.email} ({isAdmin ? 'admin' : user.isGuest ? 'guest' : 'user'})</p>
               <button
                 type="button"
                 onClick={() => {

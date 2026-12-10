@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { AlertCircle, Loader2, LogIn, UserPlus } from 'lucide-react';
-import { MIN_PASSWORD_LENGTH, signIn, signUp, type SessionUser } from '../lib/auth';
+import { AlertCircle, Loader2, LogIn, UserPlus, UserRound } from 'lucide-react';
+import { MIN_PASSWORD_LENGTH, signIn, signInAsGuest, signUp, type SessionUser } from '../lib/auth';
 
 interface LoginPageProps {
   onSignedIn: (user: SessionUser) => void;
@@ -34,6 +34,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn }) => {
       onSignedIn(user);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGuest = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      onSignedIn(await signInAsGuest());
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not continue as guest.');
     } finally {
       setBusy(false);
     }
@@ -148,6 +160,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn }) => {
           )}
           {mode === 'login' ? 'Log in' : 'Create account'}
         </button>
+
+        <div className="flex items-center gap-3 text-xs text-[#6B6B80]" aria-hidden="true">
+          <span className="flex-1 h-px bg-[#E2DAF5]" />
+          or
+          <span className="flex-1 h-px bg-[#E2DAF5]" />
+        </div>
+
+        <button
+          type="button"
+          onClick={handleGuest}
+          disabled={busy}
+          className="w-full inline-flex items-center justify-center gap-2 border border-[#E2DAF5] bg-white text-[#6C5CE7] font-medium text-[15px] rounded-[16px] px-6 py-[13px] hover:border-[#6C5CE7] transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <UserRound className="w-4 h-4" />
+          Continue as guest
+        </button>
+        <p className="text-center text-xs text-[#6B6B80]">
+          Guests can search and view results. No account needed.
+        </p>
       </form>
     </div>
   );

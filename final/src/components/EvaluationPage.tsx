@@ -29,6 +29,8 @@ import {
   INVALID_IMAGE_ERROR,
   validateAndPreprocessImage,
 } from '../lib/imageProcessor';
+import { QUERY_CSV_COLUMNS, importEvaluationQueries } from '../lib/datasetImport';
+import { CsvImportCard } from './CsvImportCard';
 
 interface EvaluationPageProps {
   items: FoundItem[];
@@ -281,6 +283,31 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
           </div>
         </form>
       </section>
+
+      <CsvImportCard
+        title="Import Test Queries from CSV"
+        idPrefix="query-import"
+        columns={QUERY_CSV_COLUMNS}
+        optionalColumns={['condition']}
+        disabledReason={items.length === 0 ? 'Register the found items first (Register Item page).' : null}
+        description={
+          <>
+            Add many lost-item query photos at once. <code className="font-mono-tabular">item_key</code> must match the
+            item_key of a registered found item (or its FI- number). Use different photos from the ones you registered.
+          </>
+        }
+        onImport={async (csvText, photos, onProgress) => {
+          const report = await importEvaluationQueries({
+            csvText,
+            photos,
+            items,
+            existingQueryIds: queries.map((q) => q.id),
+            onProgress,
+          });
+          await refreshQueries();
+          return report;
+        }}
+      />
 
       {run && (
         <section className={`${card} space-y-6`}>

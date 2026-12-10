@@ -1,4 +1,5 @@
 import type { BaselineFeatures, ItemCategory, RankedCandidate } from '../types';
+import { ITEM_CATEGORIES } from '../types';
 
 export function histogramIntersection(a: number[], b: number[]): number {
   const len = Math.min(a.length, b.length);
@@ -71,6 +72,13 @@ export function computeTextScore(
 
 export function normalizeCategory(raw: string | undefined | null): ItemCategory {
   const v = (raw || '').toLowerCase().trim();
+  const exact = ITEM_CATEGORIES.find((c) => c.toLowerCase() === v);
+  if (exact) return exact;
+  if (v.includes('phone') || v.includes('smartphone')) return 'phone';
+  if (v.includes('glasses') || v.includes('spectacles')) return 'eyeglasses';
+  if (v.includes('cup') || v.includes('mug')) return 'cup';
+  if (v.includes('wallet') || v.includes('purse')) return 'wallet';
+  if (v.includes('key')) return 'keys';
   if (v.includes('bottle') || v.includes('flask') || v.includes('tumbler')) return 'bottle';
   if (v.includes('umbrella')) return 'umbrella';
   if (v.includes('bag') || v.includes('backpack') || v.includes('tote') || v.includes('pouch')) {
