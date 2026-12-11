@@ -20,7 +20,9 @@ import {
 } from './lib/db';
 import { createLostReport, unseenMatches } from './lib/lostReports';
 import { searchableItems } from './lib/matcher';
+import { autoLoadIncludedDataset } from './lib/seedDataset';
 import { MyReportsPage } from './components/MyReportsPage';
+import { BrowsePage } from './components/BrowsePage';
 import { storageModeLabel } from './lib/firebase';
 import { signOut, watchSession, type SessionUser } from './lib/auth';
 import { Navbar, ADMIN_PAGES } from './components/Navbar';
@@ -48,6 +50,7 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [myClaims, setMyClaims] = useState<Claim[]>([]);
   const [myReports, setMyReports] = useState<LostReport[]>([]);
+  const [preparingData, setPreparingData] = useState(false);
 
   const isAdmin = user?.role === 'admin';
   const hasAccount = Boolean(user && !user.isGuest);
@@ -76,7 +79,18 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    refreshItems().catch((err) => {
+    (async () => {
+      // First time the app opens: fill the database with the included dataset.
+      setPreparingData(true);
+      try {
+        await autoLoadIncludedDataset(user.role === 'admin');
+      } catch {
+        // Not fatal: an admin can still load it from Register Item.
+      } finally {
+        setPreparingData(false);
+      }
+      await refreshItems();
+    })().catch((err) => {
       setLoadError(
         err instanceof Error
           ? `Could not load items from ${storageModeLabel}: ${err.message}`
@@ -181,6 +195,12 @@ export default function App() {
               onLogout={handleLogout}
             />
 
+            {preparingData && (
+              <div role="status" className="mb-6 rounded-[18px] bg-[#F3EEFB] px-4 py-3 text-sm text-[#6C5CE7] flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Preparing the found-items database...
+              </div>
+            )}
+
             {hasAccount && newMatchCount > 0 && page !== 'reports' && (
               <div
                 role="status"
@@ -248,6 +268,18 @@ export default function App() {
                   onSaveReport={
                     hasAccount && latestResult ? () => handleSaveReport(latestResult) : undefined
                   }
+                />
+              )}
+
+              {page === 'browse' && (
+                <BrowsePage
+                  items={items}
+                  canClaim={!user.isGuest}
+                  myClaims={myClaims}
+                  onClaim={async (item, answer) => {
+                    await claimItem(item, answer);
+                  }}
+                  onGoToSearch={() => setActivePage('search')}
                 />
               )}
 

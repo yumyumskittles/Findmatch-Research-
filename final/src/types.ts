@@ -1,4 +1,4 @@
-export type PageId = 'search' | 'register' | 'results' | 'reports' | 'evaluation' | 'admin' | 'about';
+export type PageId = 'search' | 'browse' | 'register' | 'results' | 'reports' | 'evaluation' | 'admin' | 'about';
 
 export type ItemCategory =
   | 'bottle'

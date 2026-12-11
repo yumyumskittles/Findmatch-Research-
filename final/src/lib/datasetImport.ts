@@ -3,6 +3,7 @@ import { normalizeCategory } from './similarity';
 import { validateAndPreprocessImage } from './imageProcessor';
 import { indexFoundItemFromProcessed } from './matcher';
 import { saveEvaluationQuery, saveItemSecret } from './db';
+import { importIncludedDataset } from './seedDataset';
 
 export type CsvRow = Record<string, string>;
 
@@ -201,52 +202,13 @@ export const INCLUDED_DATASET = {
   base: `${import.meta.env.BASE_URL}datasets/core50/`,
 };
 
-async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Could not load ${url} (${res.status}).`);
-  return res.text();
-}
-
-async function fetchPhotos(base: string, folder: string, csvText: string): Promise<File[]> {
-  const files: File[] = [];
-  for (const row of parseCsv(csvText)) {
-    if (!row.filename) continue;
-    const res = await fetch(`${base}${folder}/${row.filename}`);
-    if (!res.ok) continue;
-    const blob = await res.blob();
-    const type = row.filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-    files.push(new File([blob], row.filename, { type }));
-  }
-  return files;
-}
-
 export async function loadIncludedDataset(params: {
-  existingItems: FoundItem[];
-  existingQueries: EvaluationQuery[];
-  getItems: () => Promise<FoundItem[]>;
   onProgress?: (msg: string) => void;
 }): Promise<{ found: ImportReport; queries: ImportReport }> {
-  const base = INCLUDED_DATASET.base;
-  params.onProgress?.('Loading dataset files...');
-  const foundCsv = await fetchText(`${base}found_items.csv`);
-  const queryCsv = await fetchText(`${base}queries.csv`);
-  const foundPhotos = await fetchPhotos(base, 'found', foundCsv);
-  const found = await importFoundItems({
-    csvText: foundCsv,
-    photos: foundPhotos,
-    existingItems: params.existingItems,
-    defaultLocation: 'Lost & Found Desk',
-    defaultDate: new Date().toISOString().slice(0, 10),
-    onProgress: params.onProgress,
-  });
-  const items = await params.getItems();
-  const queryPhotos = await fetchPhotos(base, 'queries', queryCsv);
-  const queries = await importEvaluationQueries({
-    csvText: queryCsv,
-    photos: queryPhotos,
-    items,
-    existingQueries: params.existingQueries,
-    onProgress: params.onProgress,
-  });
-  return { found, queries };
+  const r = await importIncludedDataset(params.onProgress);
+  const skipped = Array.from({ length: r.skipped }, () => 'already loaded');
+  return {
+    found: { imported: r.itemsAdded, skipped },
+    queries: { imported: r.queriesAdded, skipped: [] },
+  };
 }

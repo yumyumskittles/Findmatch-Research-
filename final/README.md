@@ -93,6 +93,8 @@ A ready-made 50-item set is included: as admin, open Register Item and click
 
 ## Pages
 - Search (all): upload photo + description, see ranked candidates. Admins can switch mode.
+- Browse (all, guests too): every registered found item, newest first, with word and
+  category filters and a "Show returned items" switch. ID cards are not listed here.
 - Results (all): last ranked list.
 - My Reports (accounts, not guests): saved lost reports and their matches.
 - About (all): how the method works.

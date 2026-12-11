@@ -17,6 +17,7 @@ export const ADMIN_PAGES: PageId[] = ['register', 'evaluation', 'admin'];
 
 const ALL_NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'search', label: 'Search' },
+  { id: 'browse', label: 'Browse' },
   { id: 'register', label: 'Register Item' },
   { id: 'results', label: 'Results' },
   { id: 'reports', label: 'My Reports' },
@@ -97,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Zone 2: Center Navigation Links */}
         <nav
           aria-label="Primary navigation"
-          className={`hidden items-center gap-8 ${isAdmin ? 'min-[1536px]:flex' : user.isGuest ? 'min-[900px]:flex' : 'min-[1024px]:flex'}`}
+          className={`hidden items-center ${isAdmin ? 'gap-5 min-[1536px]:flex' : user.isGuest ? 'min-[900px]:flex' : 'min-[1024px]:flex'} ${isAdmin ? '' : 'gap-8'}`}
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activePage === item.id;

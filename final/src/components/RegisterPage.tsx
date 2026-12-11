@@ -34,7 +34,6 @@ import {
 } from '../lib/matcher';
 import {
   deleteFoundItem,
-  getAllEvaluationQueries,
   getAllFoundItems,
   getAllItemSecrets,
   saveFoundItem,
@@ -158,11 +157,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     setDatasetProgress('Starting...');
     const idsBefore = new Set(items.map((i) => i.id));
     try {
-      const queries = await getAllEvaluationQueries();
       const { found, queries: q } = await loadIncludedDataset({
-        existingItems: items,
-        existingQueries: queries,
-        getItems: getAllFoundItems,
         onProgress: setDatasetProgress,
       });
       await afterItemsAdded(idsBefore);
@@ -643,7 +638,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           <h2 className="font-display text-xl font-semibold text-[#111111]">Included Dataset</h2>
           <p className="mt-1 text-sm text-[#6B6B80] leading-relaxed">
             {INCLUDED_DATASET.name}: 50 everyday objects (5 look-alikes in each of 10 groups). Loads 50 found items here and 50
-            test queries on the Evaluation page. Takes a few minutes; already-loaded items are skipped.
+            test queries on the Evaluation page. It loads by itself the first time the app opens; use this button to add it
+            back after deleting. Takes a few seconds; already-loaded items are skipped.
           </p>
           {datasetProgress && <p role="status" className="mt-2 text-sm text-[#6C5CE7]">{datasetProgress}</p>}
           {datasetResult && <p className="mt-2 text-sm text-[#166534] font-medium">{datasetResult}</p>}

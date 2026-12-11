@@ -121,8 +121,31 @@ async function readOne<T>(name: string, id: string): Promise<T | null> {
 
 export const ADMIN_ONLY_MESSAGE = 'Only admins can change the database.';
 
+// Local Mode only: lets the app itself load the included dataset on first run,
+// before anyone has logged in. Firebase mode ignores this (its rules still apply).
+let systemWrites = false;
+
+export async function asSystem<T>(fn: () => Promise<T>): Promise<T> {
+  if (isFirebaseConfigured) return fn();
+  systemWrites = true;
+  try {
+    return await fn();
+  } finally {
+    systemWrites = false;
+  }
+}
+
 function requireAdmin(): void {
-  if (currentWriter !== 'admin') throw new Error(ADMIN_ONLY_MESSAGE);
+  if (currentWriter !== 'admin' && !systemWrites) throw new Error(ADMIN_ONLY_MESSAGE);
+}
+
+export async function getMeta<T>(id: string): Promise<T | null> {
+  return readOne<T>('meta', id);
+}
+
+export async function setMeta(id: string, value: Record<string, unknown>): Promise<void> {
+  requireAdmin();
+  await writeOne('meta', { ...value, id });
 }
 
 async function readAll<T>(name: string): Promise<T[]> {
