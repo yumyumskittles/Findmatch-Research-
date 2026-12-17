@@ -23,8 +23,22 @@ import { searchableItems } from './lib/matcher';
 import { autoLoadIncludedDataset } from './lib/seedDataset';
 import { MyReportsPage } from './components/MyReportsPage';
 import { BrowsePage } from './components/BrowsePage';
+import { PickupNoticeDialog } from './components/PickupNoticeDialog';
+import { ClaimDecisionDialog } from './components/ClaimDecisionDialog';
+import { firstUnseenDecision, markDecisionSeen } from './lib/claimNotices';
+import { hasUnseenNotice } from './lib/pickup';
+import { markPickupNoticeSeen } from './lib/db';
 import { storageModeLabel } from './lib/firebase';
-import { signOut, watchSession, type SessionUser } from './lib/auth';
+import {
+  checkVerificationNow,
+  ensureFreshLogin,
+  isOwnerEmail,
+  resendVerificationEmail,
+  signOut,
+  watchSession,
+  type SessionUser,
+} from './lib/auth';
+import { isFirebaseConfigured } from './lib/firebase';
 import { Navbar, ADMIN_PAGES } from './components/Navbar';
 import { SearchPage } from './components/SearchPage';
 import { RegisterPage } from './components/RegisterPage';
@@ -51,6 +65,8 @@ export default function App() {
   const [myClaims, setMyClaims] = useState<Claim[]>([]);
   const [myReports, setMyReports] = useState<LostReport[]>([]);
   const [preparingData, setPreparingData] = useState(false);
+  const [verifyNote, setVerifyNote] = useState<string | null>(null);
+  const [, setDecisionTick] = useState(0);
 
   const isAdmin = user?.role === 'admin';
   const hasAccount = Boolean(user && !user.isGuest);
@@ -75,11 +91,17 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     refreshMine().catch(() => {});
+    const onFocus = () => {
+      refreshMine().catch(() => {});
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [user, refreshMine]);
 
   useEffect(() => {
     if (!user) return;
     (async () => {
+      setLoadError(null);
       // First time the app opens: fill the database with the included dataset.
       setPreparingData(true);
       try {
@@ -89,7 +111,17 @@ export default function App() {
       } finally {
         setPreparingData(false);
       }
-      await refreshItems();
+      try {
+        await refreshItems();
+      } catch {
+        // Usually the login token was not ready yet: refresh it and try once more.
+        if (!(await ensureFreshLogin())) {
+          await handleLogout();
+          setLoadError('Your login expired. Please log in again.');
+          return;
+        }
+        await refreshItems();
+      }
     })().catch((err) => {
       setLoadError(
         err instanceof Error
@@ -146,6 +178,8 @@ export default function App() {
   };
 
   const newMatchCount = myReports.reduce((n, r) => n + unseenMatches(r).length, 0);
+  const pickupReport = myReports.find(hasUnseenNotice);
+  const decisionClaim = hasAccount && user ? firstUnseenDecision(myClaims, user.email) : undefined;
 
   const handleRequestVerification = async (
     item: FoundItem,
@@ -181,7 +215,7 @@ export default function App() {
           </div>
         )}
 
-        {user === null && <LoginPage onSignedIn={setUser} />}
+        {user === null && <LoginPage onSignedIn={setUser} notice={loadError} />}
 
         {user && (
           <>
@@ -195,10 +229,81 @@ export default function App() {
               onLogout={handleLogout}
             />
 
+            {isFirebaseConfigured && user && !user.isGuest && user.role !== 'admin' && isOwnerEmail(user.email) && (
+              <div
+                role="status"
+                aria-label="Verify admin email"
+                className="mb-6 rounded-[18px] bg-[#FFFBEB] border border-[#F5C518]/60 px-4 py-3 text-sm text-[#333333] space-y-2"
+              >
+                <p>
+                  <b>Verify your email to get admin access.</b> Open the link Firebase sent to {user.email} (check
+                  spam), then press &quot;I&apos;ve verified&quot;.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setVerifyNote('Checking...');
+                      if (await checkVerificationNow()) {
+                        window.location.reload();
+                      } else {
+                        setVerifyNote('Not verified yet. Open the newest email from Firebase and click its link.');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#6C5CE7] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    I&apos;ve verified, check again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setVerifyNote('Sending...');
+                      try {
+                        await resendVerificationEmail();
+                        setVerifyNote(`Sent a new link to ${user.email}. Older links stop working.`);
+                      } catch (err: unknown) {
+                        setVerifyNote(err instanceof Error ? err.message : 'Could not send the email.');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-white text-[#6C5CE7] text-xs font-semibold border border-[#E2DAF5] cursor-pointer"
+                  >
+                    Resend verification email
+                  </button>
+                </div>
+                {verifyNote && <p className="text-xs text-[#6B6B80]">{verifyNote}</p>}
+              </div>
+            )}
+
             {preparingData && (
               <div role="status" className="mb-6 rounded-[18px] bg-[#F3EEFB] px-4 py-3 text-sm text-[#6C5CE7] flex items-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" /> Preparing the found-items database...
               </div>
+            )}
+
+            {hasAccount && pickupReport && (
+              <PickupNoticeDialog
+                report={pickupReport}
+                item={items.find((i) => i.id === pickupReport.pickupNotice?.itemId)}
+                onClose={() => {
+                  setMyReports((rs) =>
+                    rs.map((r) => (r.id === pickupReport.id ? { ...r, pickupNoticeSeenAt: new Date().toISOString() } : r)),
+                  );
+                  markPickupNoticeSeen(pickupReport)
+                    .then(refreshMine)
+                    .catch(() => {});
+                }}
+              />
+            )}
+
+            {hasAccount && user && !pickupReport && decisionClaim && (
+              <ClaimDecisionDialog
+                claim={decisionClaim}
+                item={items.find((i) => i.id === decisionClaim.itemId)}
+                onClose={() => {
+                  markDecisionSeen(decisionClaim, user.email);
+                  setDecisionTick((n) => n + 1);
+                }}
+              />
             )}
 
             {hasAccount && newMatchCount > 0 && page !== 'reports' && (

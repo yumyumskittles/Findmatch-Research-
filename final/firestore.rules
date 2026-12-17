@@ -16,7 +16,7 @@ service cloud.firestore {
     function isOwner() {
       return signedIn()
         && request.auth.token.email_verified == true
-        && myEmail() in ['bccresearchadmin@usjr.edu.ph'];
+        && myEmail() in ['bccresearchadmin@usjr.edu.ph', 'bryanclement.clarin.24@usjr.edu.ph'];
     }
 
     function isGuest() {
@@ -84,7 +84,8 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Lost reports: owners create, read, close and delete their own; admins add matches.
+    // Lost reports: owners create, read, close and delete their own; admins add matches
+    // and send the SSC Office pickup notice, which the owner marks as seen.
     match /lostReports/{id} {
       allow create: if signedIn() && !isGuest()
         && request.resource.data.ownerEmail == myEmail()
@@ -93,7 +94,7 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && resource.data.ownerEmail == myEmail());
       allow update: if isAdmin()
         || (signedIn() && resource.data.ownerEmail == myEmail()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'seenMatchIds']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'seenMatchIds', 'pickupNoticeSeenAt']));
       allow delete: if isAdmin() || (signedIn() && resource.data.ownerEmail == myEmail());
     }
 

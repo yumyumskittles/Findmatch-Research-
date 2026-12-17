@@ -89,7 +89,12 @@ A ready-made 50-item set is included: as admin, open Register Item and click
 - **Lost reports:** a student with an account can save a search as a lost report.
   Each time an admin registers items, open reports are searched again; a new item that
   ranks in a report's top 3 with at least 45% is added to the report, and the student
-  sees a banner and the match under My Reports.
+  sees a banner and the match under My Reports. When a search has no strong match
+  (top score below 50%), the student is asked to file a missing-item report.
+- **SSC Office notice:** on the Admin page (Lost Reports), an admin flags a found item
+  as a possible match for a report and sets a date. The student then sees a pop-up:
+  "Please come to SSC OFFICE on or before <date> to verify and claim your things."
+  The notice also stays on My Reports, and the admin can see whether it was read.
 
 ## Pages
 - Search (all): upload photo + description, see ranked candidates. Admins can switch mode.
@@ -114,3 +119,4 @@ A ready-made 50-item set is included: as admin, open Register Item and click
 - src/lib/textMarks.ts       finds stickers/scratches/logos in descriptions
 - src/lib/idCards.ts         ID card registration and name search
 - src/lib/lostReports.ts     lost reports and matching new items to them
+- src/lib/pickup.ts          SSC Office pickup notice text and dates

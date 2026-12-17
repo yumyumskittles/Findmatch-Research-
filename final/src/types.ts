@@ -120,6 +120,13 @@ export interface LostReportMatch {
   foundAt: string;
 }
 
+export interface PickupNotice {
+  itemId: string;
+  deadline: string;
+  sentAt: string;
+  sentBy: string;
+}
+
 export interface LostReport {
   id: string;
   ownerEmail: string;
@@ -132,6 +139,8 @@ export interface LostReport {
   lastCheckedAt: string;
   matches: LostReportMatch[];
   seenMatchIds: string[];
+  pickupNotice?: PickupNotice;
+  pickupNoticeSeenAt?: string;
 }
 
 export interface VerificationEvent {
@@ -243,6 +252,8 @@ export interface EvaluationRun {
     expectedItemId: string;
     ranks: Record<MatchConfig, number>;
     scoreGap: number;
+    topScorePresent?: number;
+    topScoreAbsent?: number;
   }>;
   mcnemar: Array<{
     against: MatchConfig;
@@ -251,4 +262,11 @@ export interface EvaluationRun {
     chiSquare: number;
     pValue: number;
   }>;
+  noMatch?: {
+    threshold: number;
+    absentQueries: number;
+    absentFlagged: number;
+    presentQueries: number;
+    presentFlagged: number;
+  };
 }

@@ -83,13 +83,10 @@ export async function autoLoadIncludedDataset(isAdmin: boolean): Promise<boolean
   if (isFirebaseConfigured && !isAdmin) return false;
   return asSystem(async () => {
     if (await getMeta(SEEDED_FLAG)) return false;
-    const items = await getAllFoundItems();
-    let loaded = false;
-    if (items.length === 0) {
-      await importIncludedDataset();
-      loaded = true;
-    }
+    // Not finished yet (first run, or an earlier load was cut off): add the
+    // items that are still missing. Items already there are skipped.
+    const report = await importIncludedDataset();
     await setMeta(SEEDED_FLAG, { at: new Date().toISOString() });
-    return loaded;
+    return report.itemsAdded > 0 || report.queriesAdded > 0;
   });
 }

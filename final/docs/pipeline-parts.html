@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FindMatch Pipeline: Who Explains What</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2430; font-size: 12.5pt; line-height: 1.45; }
+  .page { width: 210mm; height: 297mm; padding: 18mm 18mm 16mm; page-break-after: always; position: relative; overflow: hidden; }
+  .page:last-child { page-break-after: auto; }
+  .kicker { font-size: 9.5pt; letter-spacing: 0.14em; text-transform: uppercase; color: #6b7080; font-weight: 600; }
+  h1 { font-size: 30pt; line-height: 1.1; margin: 6px 0 10px; color: #14213d; }
+  h2 { font-size: 24pt; line-height: 1.1; color: #14213d; margin: 4px 0 4px; }
+  h3 { font-size: 12pt; text-transform: uppercase; letter-spacing: 0.08em; color: #6b7080; margin: 18px 0 8px; }
+  .lead { font-size: 13pt; color: #3c4252; max-width: 150mm; }
+  .flow { display: flex; flex-direction: column; gap: 14px; margin-top: 18mm; }
+  .card { border-radius: 14px; padding: 16px 18px; display: flex; gap: 16px; align-items: flex-start; }
+  .num { flex: none; width: 46px; height: 46px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 18pt; display: flex; align-items: center; justify-content: center; }
+  .card .who { font-size: 10pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+  .card .title { font-size: 16pt; font-weight: 700; color: #14213d; margin: 2px 0 4px; }
+  .card p { color: #3c4252; }
+  .arrow { text-align: center; color: #9aa0ad; font-size: 16pt; line-height: 1; }
+  .b { background: #e8f1fb; } .b .num { background: #2563a8; } .b .who { color: #2563a8; }
+  .p { background: #fcebf1; } .p .num { background: #b8326a; } .p .who { color: #b8326a; }
+  .a { background: #eaf6ec; } .a .num { background: #2f7d3b; } .a .who { color: #2f7d3b; }
+  .tip { margin-top: 14mm; padding: 14px 16px; border: 1.5px dashed #c7cbd4; border-radius: 12px; color: #3c4252; }
+  .head { display: flex; align-items: center; gap: 16px; padding-bottom: 12px; border-bottom: 1.5px solid #e3e5ea; }
+  .head .num { width: 58px; height: 58px; font-size: 24pt; }
+  .head .who { font-size: 11pt; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+  .pb .head .num { background: #2563a8; } .pb .who, .pb .accent { color: #2563a8; }
+  .pp .head .num { background: #b8326a; } .pp .who, .pp .accent { color: #b8326a; }
+  .pa .head .num { background: #2f7d3b; } .pa .who, .pa .accent { color: #2f7d3b; }
+  ol.steps { list-style: none; counter-reset: s; }
+  ol.steps li { counter-increment: s; position: relative; padding-left: 34px; margin-bottom: 8px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: #f0f1f4; font-size: 10pt; font-weight: 700; display: flex; align-items: center; justify-content: center; color: #3c4252; }
+  .say { border-radius: 12px; padding: 14px 16px; font-size: 12.5pt; color: #262b38; }
+  .pb .say { background: #e8f1fb; } .pp .say { background: #fcebf1; } .pa .say { background: #eaf6ec; }
+  table { width: 100%; border-collapse: collapse; font-size: 11pt; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3e5ea; vertical-align: top; }
+  th { font-size: 9.5pt; text-transform: uppercase; letter-spacing: 0.08em; color: #6b7080; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 10.5pt; background: #f0f1f4; padding: 1px 5px; border-radius: 4px; }
+  .qa p { margin-bottom: 8px; }
+  .qa b { color: #14213d; }
+  .handoff { position: absolute; left: 18mm; right: 18mm; bottom: 14mm; font-size: 11pt; color: #6b7080; border-top: 1.5px solid #e3e5ea; padding-top: 8px; }
+  .formula { font-weight: 700; font-size: 14pt; color: #14213d; text-align: center; padding: 10px; border: 2px solid #b8326a; border-radius: 12px; margin: 6px 0 4px; }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <div class="kicker">FindMatch &middot; Lost &amp; Found Matching</div>
+  <h1>The Pipeline in Three Parts</h1>
+  <p class="lead">Each member explains one part, from a found item arriving at the SSC Office to the student getting it back.</p>
+
+  <div class="flow">
+    <div class="card b">
+      <div class="num">1</div>
+      <div>
+        <div class="who">Bryan</div>
+        <div class="title">Adding Found Items</div>
+        <p>The admin registers a found item. The AI turns its photo and description into numbers, and it is saved securely in Firebase.</p>
+      </div>
+    </div>
+    <div class="arrow">&darr;</div>
+    <div class="card p">
+      <div class="num">2</div>
+      <div>
+        <div class="who">Princess</div>
+        <div class="title">Searching and Ranking</div>
+        <p>A student uploads a photo and description of the lost item. The AI scores every found item, and the best matches are listed first.</p>
+      </div>
+    </div>
+    <div class="arrow">&darr;</div>
+    <div class="card a">
+      <div class="num">3</div>
+      <div>
+        <div class="who">Apple</div>
+        <div class="title">Claiming and Verifying</div>
+        <p>The student claims a match. The admin sends an SSC Office notice, checks the student's ID in person, and marks the item returned.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="tip"><b>Live demo order:</b> Bryan logs in as admin and shows a registered item &rarr; Princess runs a search as a student &rarr; Apple sends the SSC Office notice and shows the student pop-up.</div>
+</section>
+
+<section class="page pb">
+  <div class="head">
+    <div class="num">1</div>
+    <div><div class="who">Bryan</div><h2>Adding Found Items</h2></div>
+  </div>
+
+  <h3>Steps</h3>
+  <ol class="steps">
+    <li>A found item is turned in at the SSC Office.</li>
+    <li>The admin logs in and registers it: one photo plus a short description.</li>
+    <li>The AI turns the photo into numbers (CLIP) and the description into numbers (MiniLM). These are the item's "fingerprints."</li>
+    <li>The item, its photo and fingerprints are saved in Firebase. Status: <b>Available</b>.</li>
+    <li>Only admins can add items. Students can only search and browse.</li>
+  </ol>
+
+  <h3>What to say</h3>
+  <div class="say">"Every found item is registered once by the admin. Our AI reads the photo and the description and turns them into numbers, so a computer can compare them later. Everything is stored in Firebase, and the security rules make sure only admins can add items."</div>
+
+  <h3>Files to show</h3>
+  <table>
+    <tr><th>File</th><th>Line</th><th>What it shows</th></tr>
+    <tr><td><code>src/lib/localAI.ts</code></td><td>16&ndash;17</td><td>The two AI models we use</td></tr>
+    <tr><td><code>src/lib/matcher.ts</code></td><td>111</td><td>Registering a found item</td></tr>
+    <tr><td><code>src/lib/db.ts</code></td><td>194</td><td>Saving the item (admin only)</td></tr>
+    <tr><td><code>firestore.rules</code></td><td>48&ndash;50</td><td>Only admins can add or delete items</td></tr>
+  </table>
+
+  <h3>If they ask</h3>
+  <div class="qa">
+    <p><b>Why AI?</b> Photos change with lighting and angle, and people describe things differently. Without AI, the right item came first only 2% of the time; with AI, 78%.</p>
+    <p><b>Where is the data saved?</b> In Firebase (Google's online database). Accounts use Firebase login.</p>
+  </div>
+
+  <div class="handoff">Hand off to <b>Princess</b>: "Now that the items are in the database, here is how a student finds theirs."</div>
+</section>
+
+<section class="page pp">
+  <div class="head">
+    <div class="num">2</div>
+    <div><div class="who">Princess</div><h2>Searching and Ranking</h2></div>
+  </div>
+
+  <h3>Steps</h3>
+  <ol class="steps">
+    <li>The student uploads a photo of the lost item and can add a description.</li>
+    <li><b>Photo score:</b> the AI checks how much the photo looks like each found item, focusing on the object, not the background.</li>
+    <li><b>Description score:</b> the AI checks how close the descriptions are in meaning, even with different words.</li>
+    <li>Both are combined into one score per item:</li>
+  </ol>
+  <div class="formula">Final score = 60% photo + 40% description</div>
+  <ol class="steps" start="5" style="counter-reset: s 4;">
+    <li>Items are ranked, highest score first.</li>
+    <li>If even the top score is under 50%, the app says <b>"No strong match"</b> and asks the student to report the item as missing.</li>
+  </ol>
+
+  <h3>What to say</h3>
+  <div class="say">"The student gives a photo and a description. The AI gives every found item a photo score and a description score, combines them 60/40, and shows the best matches first. If nothing is close, it asks the student to file a missing-item report."</div>
+
+  <h3>Files to show</h3>
+  <table>
+    <tr><th>File</th><th>Line</th><th>What it shows</th></tr>
+    <tr><td><code>src/lib/api.ts</code></td><td>84&ndash;90</td><td>Comparing the photos</td></tr>
+    <tr><td><code>src/lib/matcher.ts</code></td><td>553</td><td>The final score (60/40)</td></tr>
+    <tr><td><code>src/App.tsx</code></td><td>49</td><td>The 60% setting (<code>ALPHA = 0.6</code>)</td></tr>
+  </table>
+
+  <h3>If they ask</h3>
+  <div class="qa">
+    <p><b>How accurate is it?</b> Tested on 50 items: the right item was first 78% of the time and in the top 5 every time.</p>
+    <p><b>Why 60/40?</b> The photo matters most for finding the item, and the description adds details a photo can miss, like a name sticker.</p>
+  </div>
+
+  <div class="handoff">Hand off to <b>Apple</b>: "Once the student sees their item in the list, here is how they get it back."</div>
+</section>
+
+<section class="page pa">
+  <div class="head">
+    <div class="num">3</div>
+    <div><div class="who">Apple</div><h2>Claiming and Verifying</h2></div>
+  </div>
+
+  <h3>Steps</h3>
+  <ol class="steps">
+    <li>The student claims a match, or files a missing-item report if nothing matched.</li>
+    <li>The admin reviews it and flags the possible match.</li>
+    <li>The student gets a pop-up: <b>"Please come to SSC OFFICE on or before {date} to verify and claim your things."</b></li>
+    <li>At the SSC Office, the student shows an ID and proves the item is theirs.</li>
+    <li>The admin marks the item <b>Returned</b>. The system never confirms a claim by itself.</li>
+  </ol>
+
+  <h3>What to say</h3>
+  <div class="say">"The AI only suggests matches. A person always makes the final decision. The admin sends a notice with a deadline, the student verifies in person with an ID, and only then is the item marked returned."</div>
+
+  <h3>Files to show</h3>
+  <table>
+    <tr><th>File</th><th>Line</th><th>What it shows</th></tr>
+    <tr><td><code>src/lib/db.ts</code></td><td>214</td><td>A student submits a claim</td></tr>
+    <tr><td><code>src/lib/db.ts</code></td><td>326</td><td>The admin sends the SSC Office notice</td></tr>
+    <tr><td><code>src/lib/pickup.ts</code></td><td>5</td><td>The pop-up message</td></tr>
+    <tr><td><code>src/components/LostReportsReview.tsx</code></td><td>199</td><td>The "Flag &amp; notify student" button</td></tr>
+  </table>
+
+  <h3>If they ask</h3>
+  <div class="qa">
+    <p><b>What if the AI finds a 98% match but the student does nothing?</b> The item stays "Available." Nothing is confirmed or returned automatically.</p>
+    <p><b>Can someone claim another person's item?</b> No. Every claim is checked in person at the SSC Office with an ID.</p>
+  </div>
+
+  <div class="handoff">Closing: "In short, the admin adds items, the AI ranks the matches, and a person always verifies the claim."</div>
+</section>
+
+</body>
+</html>

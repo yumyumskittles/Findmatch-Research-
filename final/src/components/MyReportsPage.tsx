@@ -3,7 +3,9 @@ import { BellRing, Trash2 } from 'lucide-react';
 import type { Claim, FoundItem, LostReport } from '../types';
 import { deleteLostReport, saveLostReport } from '../lib/db';
 import { unseenMatches } from '../lib/lostReports';
+import { pickupMessage } from '../lib/pickup';
 import { ClaimButton } from './ClaimButton';
+import { MyClaimsList } from './MyClaimsList';
 
 interface MyReportsPageProps {
   reports: LostReport[];
@@ -70,11 +72,13 @@ export const MyReportsPage: React.FC<MyReportsPageProps> = ({
         </div>
       )}
 
+      <MyClaimsList claims={myClaims} items={items} />
+
       {reports.length === 0 ? (
         <div className="bg-white rounded-[24px] p-10 text-center text-[#6B6B80]">
           <p>You have no lost reports yet.</p>
           <p className="text-sm mt-1">
-            Search for your item first. If it is not there, press "Save as lost report" on the results.
+            Search for your item first. If it is not there, press "Report as missing" on the results.
           </p>
           <button
             type="button"
@@ -142,6 +146,19 @@ export const MyReportsPage: React.FC<MyReportsPageProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {report.pickupNotice && (
+                  <div
+                    role="note"
+                    aria-label="SSC Office notice"
+                    className="rounded-[16px] bg-[#FFFBEB] border border-[#F5C518]/60 px-4 py-3 text-sm text-[#111111] flex items-start gap-2.5"
+                  >
+                    <BellRing className="w-4 h-4 text-[#B45309] mt-0.5 shrink-0" />
+                    <span>
+                      <b>Possible match: {report.pickupNotice.itemId}.</b> {pickupMessage(report.pickupNotice.deadline)}
+                    </span>
+                  </div>
+                )}
 
                 {matches.length > 0 && (
                   <div className="space-y-3 pt-3 border-t border-[#ECE6F8]">

@@ -378,6 +378,34 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
             </table>
           </div>
 
+          {run.noMatch && (
+            <div aria-label="No-match test">
+              <h3 className="font-display text-lg font-semibold text-[#111111] mb-1">No-match message (item not in database)</h3>
+              <p className="text-xs text-[#6B6B80] mb-3">
+                Each query is run again with its item removed. The message should appear when the top score is below{' '}
+                {Math.round(run.noMatch.threshold * 100)}%.
+              </p>
+              <div className="grid sm:grid-cols-2 gap-3 text-sm">
+                <div className="rounded-[16px] bg-[#F3EEFB] p-4">
+                  <p className="font-mono-tabular text-2xl font-semibold text-[#111111]">
+                    {Math.round((run.noMatch.absentFlagged / run.noMatch.absentQueries) * 100)}%
+                  </p>
+                  <p className="text-[#333333]">
+                    Item missing: message shown in {run.noMatch.absentFlagged} of {run.noMatch.absentQueries} searches
+                  </p>
+                </div>
+                <div className="rounded-[16px] bg-[#F3EEFB] p-4">
+                  <p className="font-mono-tabular text-2xl font-semibold text-[#111111]">
+                    {Math.round((run.noMatch.presentFlagged / run.noMatch.presentQueries) * 100)}%
+                  </p>
+                  <p className="text-[#333333]">
+                    Item present: message shown by mistake in {run.noMatch.presentFlagged} of {run.noMatch.presentQueries} searches
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <h3 className="font-display text-lg font-semibold text-[#111111] mb-2">Per-query rank of the correct item</h3>
             <table className="w-full text-xs" aria-label="Per-query ranks">

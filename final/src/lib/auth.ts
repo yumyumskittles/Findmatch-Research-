@@ -7,6 +7,7 @@ import {
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   type Auth,
+  type User,
 } from 'firebase/auth';
 import { getFirebaseApp, getSecondaryFirebaseApp, isFirebaseConfigured } from './firebase';
 import {
@@ -90,6 +91,19 @@ async function newLocalAccount(email: string, password: string, role: Role, crea
   return rec;
 }
 
+// Firebase only reports a newly clicked verification link after the user is
+// reloaded, and the database rules only see it in a fresh ID token.
+async function refreshVerification(u: User): Promise<boolean> {
+  if (u.emailVerified || !isOwnerEmail((u.email || '').toLowerCase())) return u.emailVerified;
+  try {
+    await u.reload();
+    if (u.emailVerified) await u.getIdToken(true);
+  } catch {
+    // offline: keep the old status
+  }
+  return u.emailVerified;
+}
+
 async function ensureFirebaseProfile(email: string): Promise<AccountRecord> {
   const existing = await getAccount(email);
   if (existing) return existing;
@@ -162,10 +176,14 @@ export async function signUp(email: string, password: string): Promise<SessionUs
 
   if (isFirebaseConfigured) {
     try {
-      const prior = await getAccount(clean);
-      if (prior?.removed) throw new Error(REMOVED_MESSAGE);
+      // The account record can only be read once signed in (Firestore rules),
+      // so the "removed by an admin" check happens right after sign-up.
       const cred = await createUserWithEmailAndPassword(firebaseAuth(), clean, password);
       const rec = await ensureFirebaseProfile(clean);
+      if (rec.removed) {
+        await firebaseSignOut(firebaseAuth());
+        throw new Error(REMOVED_MESSAGE);
+      }
       if (isOwnerEmail(clean)) await sendEmailVerification(cred.user).catch(() => {});
       return toSession(cred.user.uid, clean, rec, cred.user.emailVerified);
     } catch (err) {
@@ -194,7 +212,7 @@ export async function signIn(email: string, password: string): Promise<SessionUs
         await firebaseSignOut(firebaseAuth());
         throw new Error(REMOVED_MESSAGE);
       }
-      return toSession(cred.user.uid, clean, rec, cred.user.emailVerified);
+      return toSession(cred.user.uid, clean, rec, await refreshVerification(cred.user));
     } catch (err) {
       if (err instanceof Error && err.message === REMOVED_MESSAGE) throw err;
       throw new Error(firebaseMessage(err));
@@ -217,7 +235,8 @@ export async function signInAsGuest(): Promise<SessionUser> {
       const cred = await signInAnonymously(firebaseAuth());
       return guestSession(cred.user.uid);
     } catch {
-      // Anonymous sign-in is not enabled in Firebase; fall back to a browser-only guest.
+      // A guest who is not signed in to Firebase cannot read the database.
+      throw new Error('Guest access is not available right now. Please log in with an account.');
     }
   }
   localStorage.setItem(GUEST_KEY, '1');
@@ -234,7 +253,46 @@ export async function signOut(): Promise<void> {
 }
 
 /** Calls back with the signed-in user (or null) now and whenever it changes. */
+// For an admin email that is not verified yet: send the link again, or check
+// whether it has been clicked since (returns true once verified).
+export async function resendVerificationEmail(): Promise<void> {
+  if (!isFirebaseConfigured) return;
+  const u = firebaseAuth().currentUser;
+  if (!u) throw new Error('Please log in again.');
+  try {
+    await sendEmailVerification(u);
+  } catch (err) {
+    throw new Error(firebaseMessage(err));
+  }
+}
+
+export async function checkVerificationNow(): Promise<boolean> {
+  if (!isFirebaseConfigured) return false;
+  const u = firebaseAuth().currentUser;
+  if (!u) return false;
+  return refreshVerification(u);
+}
+
+// Makes sure the database will see the login: true if a Firebase user is signed
+// in and has a fresh token, false if the saved login is gone.
+export async function ensureFreshLogin(): Promise<boolean> {
+  if (!isFirebaseConfigured) return true;
+  const auth = firebaseAuth();
+  await auth.authStateReady();
+  const u = auth.currentUser;
+  if (!u) return false;
+  try {
+    await u.getIdToken(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function watchSession(callback: (user: SessionUser | null) => void): () => void {
+  // In Firebase mode guests are real (anonymous) Firebase sign-ins. A leftover
+  // browser-only guest flag would look logged in but be refused by the database.
+  if (isFirebaseConfigured) localStorage.removeItem(GUEST_KEY);
   if (localStorage.getItem(GUEST_KEY)) {
     callback(guestSession());
     return () => {};
@@ -256,7 +314,7 @@ export function watchSession(callback: (user: SessionUser | null) => void): () =
             await firebaseSignOut(firebaseAuth());
             callback(null);
           } else {
-            callback(toSession(u.uid, email, rec, u.emailVerified));
+            callback(toSession(u.uid, email, rec, await refreshVerification(u)));
           }
         })
         .catch(() => callback(toSession(u.uid, email, null, u.emailVerified)));

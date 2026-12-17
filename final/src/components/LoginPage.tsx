@@ -4,9 +4,10 @@ import { MIN_PASSWORD_LENGTH, signIn, signInAsGuest, signUp, type SessionUser } 
 
 interface LoginPageProps {
   onSignedIn: (user: SessionUser) => void;
+  notice?: string | null;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn, notice }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -139,6 +140,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn }) => {
           </label>
         )}
 
+        {!error && notice && (
+          <div role="alert" className="rounded-[14px] bg-[#FFFBEB] border border-[#F5C518]/60 px-4 py-3 flex items-center gap-2.5 text-sm text-[#333333]">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
         {error && (
           <div role="alert" className="rounded-[14px] bg-[#FEF2F2] border border-[#E53935]/30 px-4 py-3 flex items-center gap-2.5 text-sm text-[#B91C1C]">
             <AlertCircle className="w-4 h-4 shrink-0" />

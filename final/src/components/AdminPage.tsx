@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Crown, Loader2, Trash2, UserPlus } from 'lucide-react';
 import type { FoundItem, PageId } from '../types';
 import { ClaimsReview } from './ClaimsReview';
+import { LostReportsReview } from './LostReportsReview';
 import {
   MIN_PASSWORD_LENGTH,
   adminCreateAccount,
@@ -216,6 +217,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, items, onDataChanged
           await onDataChanged();
         }}
       />
+
+      <LostReportsReview key={`reports-${claimsKey}`} items={items} />
 
       <section aria-label="Accounts" className={card}>
         <h2 className="font-display text-xl font-semibold text-[#111111]">Accounts ({accounts.length})</h2>

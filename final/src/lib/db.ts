@@ -321,6 +321,32 @@ export async function saveLostReport(report: LostReport): Promise<void> {
   await writeOne(REPORTS, report);
 }
 
+// Admin flags an item as a possible match for a report and asks the owner to
+// come to the SSC Office by a deadline. The owner sees it as a pop-up.
+export async function sendPickupNotice(reportId: string, itemId: string, deadline: string): Promise<LostReport> {
+  requireAdmin();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) throw new Error('Choose a deadline date.');
+  if (deadline < new Date().toISOString().slice(0, 10)) throw new Error('The deadline cannot be in the past.');
+  const report = await readOne<LostReport>(REPORTS, reportId);
+  if (!report) throw new Error('This lost report no longer exists.');
+  const item = await readOne<FoundItem>(ITEMS, itemId);
+  if (!item) throw new Error(`Found item ${itemId} is not in the database.`);
+  if (item.verificationStatus === 'returned') throw new Error(`${itemId} has already been returned to its owner.`);
+  const updated: LostReport = {
+    ...report,
+    pickupNotice: { itemId, deadline, sentAt: new Date().toISOString(), sentBy: currentEmail || 'admin' },
+  };
+  delete updated.pickupNoticeSeenAt;
+  await writeOne(REPORTS, updated);
+  return updated;
+}
+
+export async function markPickupNoticeSeen(report: LostReport): Promise<void> {
+  requireAccount();
+  if (report.ownerEmail !== currentEmail) return;
+  await writeOne(REPORTS, { ...report, pickupNoticeSeenAt: new Date().toISOString() });
+}
+
 export async function getMyLostReports(): Promise<LostReport[]> {
   if (!currentEmail || (currentWriter !== 'admin' && currentWriter !== 'user')) return [];
   const mine = await readWhere<LostReport>(REPORTS, 'ownerEmail', currentEmail);

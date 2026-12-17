@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>FindMatch IPO Chart</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Segoe UI",Arial,sans-serif;background:#fff;color:#111;width:1600px;padding:56px 70px 50px}
+h1{font-size:32px;text-align:center}
+.sub{text-align:center;font-size:16px;color:#555;margin:8px 0 44px}
+.grid{display:grid;grid-template-columns:1fr 70px 1.15fr 70px 1fr;align-items:start}
+h2{font-size:23px;letter-spacing:4px;text-align:center;padding-bottom:12px;border-bottom:3px solid currentColor;margin-bottom:26px}
+.in h2{color:#2d6cdf}.pr h2{color:#6c4fd6}.out h2{color:#1f9d63}
+.group{margin-bottom:30px}
+.group:last-child{margin-bottom:0}
+.gl{font-size:12.5px;font-weight:700;letter-spacing:2px;color:#888;margin-bottom:14px}
+.it{margin-bottom:16px;padding-left:4px}
+.it:last-child{margin-bottom:0}
+.it b{display:block;font-size:16.5px;margin-bottom:3px}
+.it span{font-size:14.5px;color:#444;line-height:1.45}
+.n{color:#6c4fd6;font-weight:800;margin-right:6px}
+.f{display:block;font-family:Consolas,monospace;font-size:14px;color:#4a35b0;font-weight:600;margin-top:4px}
+.arrow{display:flex;justify-content:center;padding-top:300px}
+.arrow svg{width:46px;height:46px}
+.foot{margin-top:48px;text-align:center;font-size:15.5px;color:#333}
+</style></head><body>
+<h1>Input–Process–Output (IPO) Chart: FindMatch</h1>
+<p class="sub">AI-assisted lost-and-found matching system</p>
+<div class="grid">
+
+<div class="in"><h2>INPUT</h2>
+<div class="group"><p class="gl">FROM ADMIN</p>
+<div class="it"><b>Found item</b><span>Photo, category, place, date, description</span></div>
+<div class="it"><b>Hidden detail</b><span>Something only the owner would know</span></div>
+<div class="it"><b>ID card</b><span>Full name on the ID</span></div>
+<div class="it"><b>Claim decision</b><span>Approve or reject</span></div>
+</div>
+<div class="group"><p class="gl">FROM STUDENT</p>
+<div class="it"><b>Lost-item search</b><span>Photo and/or description</span></div>
+<div class="it"><b>ID name</b><span>Full name of the owner</span></div>
+<div class="it"><b>Claim answer</b><span>Answer to the hidden-detail question</span></div>
+</div>
+<div class="group"><p class="gl">SYSTEM</p>
+<div class="it"><b>Login</b><span>Email and password, or guest</span></div>
+<div class="it"><b>Test dataset</b><span>50 CORe50 items and 50 queries</span></div>
+</div>
+</div>
+
+<div class="arrow"><svg viewBox="0 0 46 46"><path d="M4 23h32M26 11l12 12-12 12" stroke="#111" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+<div class="pr"><h2>PROCESS</h2>
+<div class="group"><p class="gl">MATCHING</p>
+<div class="it"><b><span class="n">1.</span>Check user role</b><span>Admin, student or guest</span></div>
+<div class="it"><b><span class="n">2.</span>Extract image features</b><span>CLIP ViT-B/32 on the whole photo and the object crop</span></div>
+<div class="it"><b><span class="n">3.</span>Embed description</b><span>MiniLM sentence vector</span></div>
+<div class="it"><b><span class="n">4.</span>Score similarity</b><span>Cosine similarity</span><span class="f">image = 0.3 whole + 0.7 crop</span><span class="f">final = 0.6 image + 0.4 text</span></div>
+<div class="it"><b><span class="n">5.</span>Rank results</b><span>Highest score first</span></div>
+</div>
+<div class="group"><p class="gl">VERIFICATION</p>
+<div class="it"><b><span class="n">6.</span>Match lost reports</b><span>Alert if a new item ranks top 3 with score ≥ 0.45</span></div>
+<div class="it"><b><span class="n">7.</span>Review claim</b><span>Available → Pending Verification → Returned</span></div>
+</div>
+<div class="group"><p class="gl">RECORDS</p>
+<div class="it"><b><span class="n">8.</span>Store data</b><span>IndexedDB or Cloud Firestore</span></div>
+<div class="it"><b><span class="n">9.</span>Evaluate</b><span>Top-1, Top-5 accuracy and MRR</span></div>
+</div>
+</div>
+
+<div class="arrow"><svg viewBox="0 0 46 46"><path d="M4 23h32M26 11l12 12-12 12" stroke="#111" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+<div class="out"><h2>OUTPUT</h2>
+<div class="group"><p class="gl">FOR STUDENTS</p>
+<div class="it"><b>Ranked matches</b><span>Scores, labeled "verify in person"</span></div>
+<div class="it"><b>Browse list</b><span>All available found items</span></div>
+<div class="it"><b>ID result</b><span>Name only, no photo</span></div>
+<div class="it"><b>Report alerts</b><span>A possible match was registered</span></div>
+</div>
+<div class="group"><p class="gl">FOR ADMINS</p>
+<div class="it"><b>Claims to review</b><span>Answer shown beside the hidden detail</span></div>
+<div class="it"><b>Item status</b><span>Available, Pending Verification or Returned</span></div>
+<div class="it"><b>Evaluation report</b><span>Top-1 78%, Top-5 100%, MRR 0.861</span></div>
+</div>
+</div>
+
+</div>
+<p class="foot"><b>Rule:</b> Ownership is never confirmed automatically. Only an admin's approval marks an item Returned.</p>
+</body></html>

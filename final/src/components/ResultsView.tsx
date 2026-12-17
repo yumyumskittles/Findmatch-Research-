@@ -146,7 +146,12 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           </div>
           <div>
             <p className="font-medium text-[#111111] text-[15px]">
-              No strong match found. Your item may not have been turned in yet. Check back later.
+              No strong match found. Your item may not have been turned in yet.
+            </p>
+            <p className="text-sm text-[#333333] mt-1">
+              {onSaveReport
+                ? 'Please file a missing-item report below so we can alert you when it is turned in.'
+                : 'Please log in with an account to file a missing-item report.'}
             </p>
             <p className="text-xs text-[#6B6B80] mt-1">
               Highest similarity score is below 50%. You can still review the closest visual candidates below.
@@ -175,7 +180,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               disabled={reportState === 'saving'}
               className="px-4 py-2 rounded-[14px] bg-[#6C5CE7] text-white text-xs font-semibold hover:bg-[#5D4CE0] cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
-              {reportState === 'saving' ? 'Saving...' : 'Save as lost report'}
+              {reportState === 'saving' ? 'Saving...' : 'Report as missing'}
             </button>
           )}
           {reportError && (

@@ -102,7 +102,9 @@ export async function runEvaluation(params: {
     combined: [],
   };
   const perQuery: EvaluationRun['perQuery'] = [];
-  const total = valid.length * EVAL_CONFIGS.length;
+  const total = valid.length * (EVAL_CONFIGS.length + 1);
+  let presentFlagged = 0;
+  let absentFlagged = 0;
   let done = 0;
   const notFoundRank = items.length + 1;
 
@@ -111,6 +113,7 @@ export async function runEvaluation(params: {
     const processed = await validateAndPreprocessImage(file);
     const ranks = {} as Record<MatchConfig, number>;
     let scoreGap = 0;
+    let topScorePresent = 0;
 
     for (const config of EVAL_CONFIGS) {
       onProgress?.(done, total, `${q.label} · ${q.condition} · ${config}`);
@@ -129,12 +132,29 @@ export async function runEvaluation(params: {
       ranks[config] = rank;
       ranksByConfig[config].push(rank);
 
+      if (config === 'combined' && result.noStrongMatch) presentFlagged++;
+      if (config === 'combined') topScorePresent = result.rankedCandidates[0]?.finalScore ?? 0;
       if (config === 'combined' && hit) {
         const bestOther = result.rankedCandidates.find((c) => c.itemId !== q.expectedItemId);
         scoreGap = hit.finalScore - (bestOther ? bestOther.finalScore : 0);
       }
       done++;
     }
+
+    // Same query with its item taken out of the database: the app should say
+    // there is no strong match instead of offering a wrong item.
+    onProgress?.(done, total, `${q.label} · item removed · combined`);
+    const absent = await executeLostItemSearch({
+      includeReturned: true,
+      processedQuery: processed,
+      queryDescription: q.description,
+      items: items.filter((i) => i.id !== q.expectedItemId),
+      config: 'combined',
+      alpha,
+      saveLog: false,
+    });
+    if (absent.noStrongMatch) absentFlagged++;
+    done++;
 
     perQuery.push({
       queryId: q.id,
@@ -143,6 +163,8 @@ export async function runEvaluation(params: {
       expectedItemId: q.expectedItemId,
       ranks,
       scoreGap,
+      topScorePresent,
+      topScoreAbsent: absent.rankedCandidates[0]?.finalScore ?? 0,
     });
   }
   onProgress?.(total, total, 'Done');
@@ -168,11 +190,18 @@ export async function runEvaluation(params: {
     results,
     perQuery,
     mcnemar,
+    noMatch: {
+      threshold: 0.5,
+      absentQueries: valid.length,
+      absentFlagged,
+      presentQueries: valid.length,
+      presentFlagged,
+    },
   };
 }
 
 export function evaluationToCsv(run: EvaluationRun): string {
-  const header = ['query_id', 'label', 'condition', 'expected_item', ...EVAL_CONFIGS.map((c) => `rank_${c}`), 'score_gap_combined'];
+  const header = ['query_id', 'label', 'condition', 'expected_item', ...EVAL_CONFIGS.map((c) => `rank_${c}`), 'score_gap_combined', 'top_score_item_present', 'top_score_item_removed'];
   const rows = run.perQuery.map((q) => [
     q.queryId,
     q.label,
@@ -180,6 +209,8 @@ export function evaluationToCsv(run: EvaluationRun): string {
     q.expectedItemId,
     ...EVAL_CONFIGS.map((c) => String(q.ranks[c])),
     q.scoreGap.toFixed(4),
+    (q.topScorePresent ?? 0).toFixed(4),
+    (q.topScoreAbsent ?? 0).toFixed(4),
   ]);
   const escape = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   return [header, ...rows].map((r) => r.map(escape).join(',')).join('\n');
