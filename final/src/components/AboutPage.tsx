@@ -1,6 +1,7 @@
 import React from 'react';
 import { Layers, ShieldCheck, Sparkles, Target } from 'lucide-react';
 
+// About page: explains what the app does and how matching works.
 export const AboutPage: React.FC<{ storageLabel: string }> = ({ storageLabel }) => {
   return (
     <div className="space-y-10">

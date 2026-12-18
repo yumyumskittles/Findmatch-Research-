@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { MAX_DESCRIPTION, MAX_HIDDEN_DETAIL, MAX_LOCATION, MAX_NAME_ON_ID, todayLocal } from '../lib/fieldLimits';
 import {
   AlertCircle,
   CheckCircle2,
@@ -34,6 +35,7 @@ import {
 } from '../lib/matcher';
 import {
   deleteFoundItem,
+  reopenItem,
   getAllFoundItems,
   getAllItemSecrets,
   saveFoundItem,
@@ -60,6 +62,7 @@ interface BulkDraftRow {
   description: string;
 }
 
+// Register Item page (admin): add found items one by one or in bulk, and manage them.
 export const RegisterPage: React.FC<RegisterPageProps> = ({
   items,
   alpha,
@@ -70,6 +73,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [fingerprintProgress, setFingerprintProgress] = useState<string | null>(null);
   const outdated = items.filter(needsFingerprintUpdate);
 
+  // Recomputes photo fingerprints for older items.
   const handleUpdateFingerprints = async () => {
     try {
       for (let i = 0; i < outdated.length; i++) {
@@ -116,6 +120,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     }
   };
 
+  // Saves an item's hidden detail (used to check claims).
   const saveSecretDetail = async (item: FoundItem) => {
     setListError(null);
     try {
@@ -146,11 +151,14 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [singleError, setSingleError] = useState<string | null>(null);
   const [singleSuccess, setSingleSuccess] = useState<string | null>(null);
   const [savingSingle, setSavingSingle] = useState(false);
+  const savingRef = useRef(false);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
 
   const [datasetProgress, setDatasetProgress] = useState<string | null>(null);
   const [datasetResult, setDatasetResult] = useState<string | null>(null);
   const [datasetError, setDatasetError] = useState<string | null>(null);
 
+  // Load included dataset: adds the 50 bundled CORe50 items.
   const handleLoadDataset = async () => {
     setDatasetError(null);
     setDatasetResult(null);
@@ -186,6 +194,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
+  // Checks and previews the photo for one new item.
   const handleSingleFileChange = async (file: File | null) => {
     setSingleError(null);
     setSingleSuccess(null);
@@ -195,24 +204,28 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       const processed = await validateAndPreprocessImage(file);
       setSingleFile(file);
       setSinglePreview(processed.imageDataUrl);
+      setFileProblem(null);
     } catch (err) {
+      const msg = err instanceof ImageValidationError ? err.message : INVALID_IMAGE_ERROR;
       setSingleFile(null);
       setSinglePreview(null);
-      setSingleError(
-        err instanceof ImageValidationError ? err.message : INVALID_IMAGE_ERROR,
-      );
+      setFileProblem(msg);
+      setSingleError(msg);
     }
   };
 
+  // Registers one found item (or an ID card).
   const handleSaveSingle = async (e: React.FormEvent) => {
     e.preventDefault();
     setSingleError(null);
     setSingleSuccess(null);
 
     if (!singleFile && !isIdCard) {
-      setSingleError(INVALID_IMAGE_ERROR);
+      setSingleError(fileProblem || INVALID_IMAGE_ERROR);
       return;
     }
+    if (savingRef.current) return;
+    savingRef.current = true;
 
     setSavingSingle(true);
     const idsBefore = new Set(items.map((i) => i.id));
@@ -259,10 +272,12 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
         err instanceof Error ? err.message : 'Failed to register found item.',
       );
     } finally {
+      savingRef.current = false;
       setSavingSingle(false);
     }
   };
 
+  // Checks many photos at once for bulk registration.
   const handleBulkSelect = async (files: File[] | null) => {
     setBulkError(null);
     if (!files || files.length === 0) return;
@@ -296,8 +311,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     setBulkRows((prev) => [...prev, ...newRows]);
   };
 
+  // Registers all the checked photos as found items.
   const handleSaveBulk = async () => {
-    if (bulkRows.length === 0) return;
+    if (bulkRows.length === 0 || savingRef.current) return;
+    savingRef.current = true;
     setBulkError(null);
     const idsBefore = new Set(items.map((i) => i.id));
 
@@ -321,9 +338,12 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       setBulkError(
         err instanceof Error ? err.message : 'Bulk registration encountered an error.',
       );
+    } finally {
+      savingRef.current = false;
     }
   };
 
+  // Recomputes one item's AI fingerprints.
   const handleReindex = async (item: FoundItem) => {
     setListError(null);
     setReindexingId(item.id);
@@ -339,6 +359,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     }
   };
 
+  // Deletes a found item after asking to confirm.
   const handleDelete = async (id: string) => {
     if (!window.confirm(`Delete ${id} from the found-items database?`)) return;
     setListError(null);
@@ -353,15 +374,17 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     }
   };
 
+  // Sets an item back to Available.
   const handleMarkAvailable = async (item: FoundItem) => {
     setListError(null);
     try {
-      await saveFoundItem({
-        ...item,
-        verificationStatus: 'available',
-        verificationRequestedAt: undefined,
-        updatedAt: new Date().toISOString(),
-      });
+      if (
+        item.verificationStatus !== 'pending_verification' &&
+        !window.confirm(`Make ${item.id} available again? Its approved request will be marked as not approved.`)
+      ) {
+        return;
+      }
+      await reopenItem(item.id);
       await onItemsChanged();
     } catch (err: unknown) {
       setListError(err instanceof Error ? err.message : `Failed to update ${item.id}.`);
@@ -524,6 +547,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                   id="reg-location"
                   type="text"
                   value={locationFound}
+                  maxLength={MAX_LOCATION}
                   onChange={(e) => setLocationFound(e.target.value)}
                   placeholder="e.g. Library 2nd Floor"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7]"
@@ -540,6 +564,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 <input
                   id="reg-date"
                   type="date"
+                  max={todayLocal()}
                   value={dateFound}
                   onChange={(e) => setDateFound(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7]"
@@ -556,6 +581,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                   id="reg-name-on-id"
                   type="text"
                   value={nameOnId}
+                  maxLength={MAX_NAME_ON_ID}
                   onChange={(e) => setNameOnId(e.target.value)}
                   placeholder="e.g. Maria Santos"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2DAF5] bg-white text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7]"
@@ -577,6 +603,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 id="reg-description"
                 rows={4}
                 value={description}
+                maxLength={MAX_DESCRIPTION}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Note distinctive details like stickers, scratches, initials, brand, or wear..."
                 className="w-full px-4 py-3 rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7] resize-none"
@@ -592,6 +619,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 id="reg-hidden-detail"
                 type="text"
                 value={hiddenDetail}
+                maxLength={MAX_HIDDEN_DETAIL}
                 onChange={(e) => setHiddenDetail(e.target.value)}
                 placeholder={isIdCard ? 'e.g. last 4 digits of the ID number' : 'e.g. name written inside the cap, small dent at the bottom'}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7]"
@@ -735,6 +763,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
             </label>
             <input
               type="date"
+                  max={todayLocal()}
               value={bulkDateDefault}
               onChange={(e) => setBulkDateDefault(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] text-sm"
@@ -933,7 +962,12 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                     </span>
                     {item.verificationStatus === 'pending_verification' && (
                       <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#F5C518] text-[#111111] text-[11px] font-semibold">
-                        Pending verification
+                        Under review
+                      </span>
+                    )}
+                    {item.verificationStatus === 'approved' && (
+                      <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#2563EB] text-white text-[11px] font-semibold">
+                        Approved
                       </span>
                     )}
                   </div>

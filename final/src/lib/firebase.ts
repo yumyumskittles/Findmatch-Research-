@@ -13,6 +13,7 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
+// True when .env has real Firebase keys. Otherwise the app runs in Local Mode.
 export const isFirebaseConfigured =
   Boolean(firebaseConfig.projectId) &&
   Boolean(firebaseConfig.apiKey) &&
@@ -22,6 +23,7 @@ export const isFirebaseConfigured =
 let appInstance: FirebaseApp | null = null;
 let firestoreInstance: Firestore | null = null;
 
+// Starts the connection to the Firebase project (once).
 export function getFirebaseApp(): FirebaseApp {
   if (!isFirebaseConfigured) {
     throw new Error('Firebase is not configured. The app is running in Local Mode.');
@@ -41,6 +43,7 @@ export function getSecondaryFirebaseApp(): FirebaseApp {
   return secondaryApp;
 }
 
+// The Firestore database.
 export function getFirestoreDb(): Firestore {
   if (!firestoreInstance) {
     firestoreInstance = initializeFirestore(getFirebaseApp(), { ignoreUndefinedProperties: true });
@@ -48,6 +51,7 @@ export function getFirestoreDb(): Firestore {
   return firestoreInstance;
 }
 
+// The storage name shown in messages.
 export const storageModeLabel = isFirebaseConfigured
   ? 'Firebase Firestore'
   : 'Local Mode (browser IndexedDB)';

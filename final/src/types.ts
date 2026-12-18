@@ -84,9 +84,12 @@ export interface FoundItem {
   // Photo fingerprint from the AI model, saved when the item is registered so
   // searches do not have to read every item photo again.
   imageEmbeddings?: { full: number[]; tiles: number[][]; object?: number[] };
-  verificationStatus: 'available' | 'pending_verification' | 'returned';
+  verificationStatus: 'available' | 'pending_verification' | 'approved' | 'returned';
   verificationRequestedAt?: string;
+  approvedAt?: string;
   returnedAt?: string;
+  // Public log of what happened to the item (no names or emails).
+  history?: ItemEvent[];
   datasetKey?: string;
   // Only for ID cards: the name printed on the ID (the photo is kept admin-only).
   nameOnId?: string;
@@ -101,6 +104,13 @@ export interface ItemSecret {
 }
 
 export type ClaimStatus = 'pending' | 'approved' | 'rejected';
+
+export type ItemEventType = 'registered' | 'requested' | 'approved' | 'rejected' | 'returned' | 'reopened';
+
+export interface ItemEvent {
+  type: ItemEventType;
+  at: string;
+}
 
 export interface Claim {
   id: string;

@@ -8,6 +8,7 @@ import { executeLostItemSearch } from './matcher';
 const MATCH_TOP_N = 3;
 const MATCH_MIN_SCORE = 0.45;
 
+// Report as missing: turns a search with no good match into a saved report.
 export function createLostReport(result: SearchExecutionResult, ownerEmail: string): LostReport {
   const q = result.queryInput;
   if (!q) throw new Error('Search again, then save the report.');
@@ -27,6 +28,7 @@ export function createLostReport(result: SearchExecutionResult, ownerEmail: stri
   };
 }
 
+// Matches added to a report that the student has not looked at yet.
 export function unseenMatches(report: LostReport): string[] {
   if (report.status !== 'open') return [];
   return report.matches.map((m) => m.itemId).filter((id) => !report.seenMatchIds.includes(id));

@@ -1,5 +1,6 @@
 import React from 'react';
 
+// The drawing at the top of the Search page.
 export const HeroIllustration: React.FC = () => {
   return (
     <div

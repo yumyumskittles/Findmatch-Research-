@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { Claim, FoundItem, RankedCandidate, SearchExecutionResult } from '../types';
 import { ClaimButton } from './ClaimButton';
+import { ItemDetailDialog } from './ItemDetailDialog';
 import { formatScorePercent, getConfidenceLabel } from '../lib/similarity';
 
 interface ResultsViewProps {
@@ -23,6 +24,7 @@ interface ResultsViewProps {
   onSaveReport?: () => Promise<void>;
 }
 
+// Results page: the ranked matches with their scores, or the 'No strong match' message.
 export const ResultsView: React.FC<ResultsViewProps> = ({
   searchResult,
   onRequestVerification,
@@ -34,6 +36,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onSaveReport,
 }) => {
   const [showAll, setShowAll] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [reportState, setReportState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [reportError, setReportError] = useState<string | null>(null);
   const [rejected, setRejected] = useState<Set<string>>(new Set());
@@ -78,8 +81,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   }
 
   const { rankedCandidates, usedImageOnlyFallback, noStrongMatch } = searchResult;
+  const detail = detailId ? rankedCandidates.find((c) => c.itemId === detailId) : undefined;
   const visibleCandidates = showAll ? rankedCandidates : rankedCandidates.slice(0, 5);
 
+  // Report as missing: saves this search as a missing-item report.
   const handleSaveReport = async () => {
     if (!onSaveReport) return;
     setReportError(null);
@@ -93,6 +98,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     }
   };
 
+  // Marks a result as 'not mine' (or undoes it).
   const toggleReject = (cand: RankedCandidate) => {
     const wasRejected = rejected.has(cand.itemId);
     setRejected((prev) => {
@@ -212,7 +218,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               >
                 <div className="flex flex-col md:flex-row gap-5">
                   {/* Thumbnail with top-left violet circle rank badge */}
-                  <div className="relative w-full md:w-44 h-48 md:h-44 shrink-0 rounded-[18px] overflow-hidden bg-[#F3EEFB]">
+                  <button
+                    type="button"
+                    onClick={() => setDetailId(cand.itemId)}
+                    aria-label={`View details for ${cand.itemId}`}
+                    className="group relative w-full md:w-44 h-48 md:h-44 shrink-0 rounded-[18px] overflow-hidden bg-[#F3EEFB] cursor-pointer"
+                  >
+                    <span className="absolute bottom-2 right-3 z-10 text-white text-xs font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.9)] group-hover:underline">
+                      View details
+                    </span>
                     <img
                       src={cand.item.imageDataUrl}
                       alt={`Found ${cand.item.category} ${cand.itemId}`}
@@ -225,7 +239,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     >
                       #{cand.rank}
                     </div>
-                  </div>
+                  </button>
 
                   {/* Card Details */}
                   <div className="flex-1 min-w-0 flex flex-col justify-between gap-4">
@@ -365,6 +379,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             );
           })}
         </div>
+      )}
+
+      {detail && (
+        <ItemDetailDialog
+          item={detail.item}
+          candidate={detail}
+          showScoreDetails={showScoreDetails}
+          onClose={() => setDetailId(null)}
+        />
       )}
 
       {rankedCandidates.length > 5 && (

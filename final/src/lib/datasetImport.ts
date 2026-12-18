@@ -7,6 +7,7 @@ import { importIncludedDataset } from './seedDataset';
 
 export type CsvRow = Record<string, string>;
 
+// Reads a CSV file into rows (handles quotes and commas inside quotes).
 export function parseCsv(text: string): CsvRow[] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -59,6 +60,7 @@ export function parseCsv(text: string): CsvRow[] {
   });
 }
 
+// Stops the import if the CSV is missing a needed column.
 function requireColumns(rows: CsvRow[], columns: string[]): void {
   if (rows.length === 0) throw new Error('The CSV file has no data rows.');
   const missing = columns.filter((c) => !(c in rows[0]));
@@ -67,12 +69,14 @@ function requireColumns(rows: CsvRow[], columns: string[]): void {
   }
 }
 
+// Looks up uploaded photos by file name.
 function fileMap(files: File[]): Map<string, File> {
   const map = new Map<string, File>();
   for (const f of files) map.set(f.name.toLowerCase(), f);
   return map;
 }
 
+// The file name without its folders.
 function baseName(path: string): string {
   return path.split(/[\\/]/).pop()!.toLowerCase();
 }
@@ -85,6 +89,7 @@ export interface ImportReport {
 export const FOUND_CSV_COLUMNS = ['filename', 'item_key', 'category', 'description'];
 export const QUERY_CSV_COLUMNS = ['filename', 'item_key', 'description'];
 
+// Admin: registers many found items at once from a CSV and its photos.
 export async function importFoundItems(params: {
   csvText: string;
   photos: File[];
@@ -138,6 +143,7 @@ export async function importFoundItems(params: {
   return report;
 }
 
+// Admin: loads test searches (photo + description + correct item) for the Evaluation page.
 export async function importEvaluationQueries(params: {
   csvText: string;
   photos: File[];
@@ -202,6 +208,7 @@ export const INCLUDED_DATASET = {
   base: `${import.meta.env.BASE_URL}datasets/core50/`,
 };
 
+// Admin: loads the bundled CORe50 dataset files from the public folder.
 export async function loadIncludedDataset(params: {
   onProgress?: (msg: string) => void;
 }): Promise<{ found: ImportReport; queries: ImportReport }> {

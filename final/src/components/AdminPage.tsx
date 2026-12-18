@@ -49,6 +49,7 @@ const card = 'bg-white rounded-[24px] p-6 md:p-8 shadow-[0_18px_40px_rgba(60,70,
 const input =
   'w-full rounded-xl border border-[#E2DAF5] bg-[#FAF8FE] px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-[#6C5CE7] focus:bg-white';
 
+// Admin page: lost reports, claims, accounts and stored data.
 export const AdminPage: React.FC<AdminPageProps> = ({ user, items, onDataChanged, onNavigate }) => {
   const [claimsKey, setClaimsKey] = useState(0);
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
@@ -61,6 +62,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, items, onDataChanged
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<Role>('user');
 
+  // Reloads the accounts list and data counts.
   const refresh = useCallback(async () => {
     const [acc, found, queries, logs, ver, claims, reports] = await Promise.all([
       listAccounts(),
@@ -89,6 +91,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, items, onDataChanged
     );
   }, [refresh]);
 
+  // Runs an admin action, shows a 'working' state, then a success or error message.
   const run = async (key: string, fn: () => Promise<void>, done: string) => {
     setError(null);
     setNotice(null);
@@ -104,6 +107,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, items, onDataChanged
     }
   };
 
+  // Add account form: creates a new student or admin account.
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const email = newEmail.trim().toLowerCase();
@@ -119,14 +123,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({ user, items, onDataChanged
     );
   };
 
+  // Makes an account an admin or a normal user.
   const handleRole = (acc: AccountInfo, role: Role) =>
     run(`role-${acc.email}`, () => adminSetRole(user, acc.email, role), `${acc.email} is now ${role}.`);
 
+  // Removes an account after asking to confirm.
   const handleRemove = (acc: AccountInfo) => {
     if (!window.confirm(`Remove the account ${acc.email}? They will no longer be able to log in.`)) return;
     void run(`remove-${acc.email}`, () => adminRemoveAccount(user, acc.email), `Removed ${acc.email}.`);
   };
 
+  // Deletes a kind of stored data after asking to confirm.
   const clearData = (key: string, label: string, warning: string, fn: () => Promise<void>) => {
     if (!window.confirm(`Delete all ${label}? ${warning}This cannot be undone.`)) return;
     void run(

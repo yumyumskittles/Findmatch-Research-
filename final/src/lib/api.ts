@@ -24,10 +24,12 @@ const IMAGE_SIM_CEIL = 0.98;
 const MARK_MATCH_BONUS = 0.12;
 const MARK_CONFLICT_PENALTY = 0.15;
 
+// Keeps a score between 0 and 1.
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
 }
 
+// Describes a photo with AI: category, main colors and marks from the description.
 export async function extractVisualProfileApi(
   imageDataUrl: string,
   description?: string,
@@ -55,6 +57,7 @@ export async function extractVisualProfileApi(
   };
 }
 
+// Turns text into numbers with the MiniLM sentence model.
 export async function embedTextApi(text: string): Promise<number[]> {
   return embedSentence(text);
 }
@@ -75,6 +78,7 @@ export interface CompareResultItem {
   reason: string;
 }
 
+// Photo score: compares the student's photo with each found item's photo using CLIP.
 export async function compareCandidatesApi(payload: {
   queryImageBase64: string;
   queryDescription: string;
@@ -87,7 +91,9 @@ export async function compareCandidatesApi(payload: {
 
   for (const cand of payload.candidates) {
     const candEmb = await embedImage(cand.imageBase64);
+    // How alike the two photos are (whole photo + object crop).
     const rawSim = imageSimilarity(queryEmb, candEmb);
+    // Rescale the raw similarity to a 0-1 photo score.
     let score = clamp01((rawSim - IMAGE_SIM_FLOOR) / (IMAGE_SIM_CEIL - IMAGE_SIM_FLOOR));
 
     const matching: string[] = [];
@@ -127,6 +133,7 @@ export interface MarkMatchResultItem {
   matched_terms: string[];
 }
 
+// Counts how many marks from the student's description (e.g. sticker, scratch) each item also has.
 export async function matchDistinctiveMarksApi(payload: {
   queryDescription: string;
   queryMarks: DistinctiveMark[];

@@ -9,6 +9,7 @@ interface LostReportsReviewProps {
   items: FoundItem[];
 }
 
+// Admin: missing-item reports, where the admin flags a match and notifies the student.
 export const LostReportsReview: React.FC<LostReportsReviewProps> = ({ items }) => {
   const [reports, setReports] = useState<LostReport[]>([]);
   const [showClosed, setShowClosed] = useState(false);
@@ -18,6 +19,7 @@ export const LostReportsReview: React.FC<LostReportsReviewProps> = ({ items }) =
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Reloads all missing-item reports.
   const refresh = useCallback(async () => {
     const all = await getAllLostReports();
     setReports(all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
@@ -29,11 +31,12 @@ export const LostReportsReview: React.FC<LostReportsReviewProps> = ({ items }) =
 
   const itemById = new Map(items.map((i) => [i.id, i]));
   const available = items
-    .filter((i) => i.verificationStatus !== 'returned')
+    .filter((i) => i.verificationStatus !== 'returned' && i.verificationStatus !== 'approved')
     .sort((a, b) => a.id.localeCompare(b.id));
   const open = reports.filter((r) => r.status === 'open');
   const shown = showClosed ? reports : open;
 
+  // Flag & notify student: sends the SSC Office notice with the chosen item and deadline.
   const send = async (report: LostReport) => {
     const itemId = choice[report.id] || report.pickupNotice?.itemId || report.matches[0]?.itemId || '';
     const date = deadline[report.id] || defaultDeadline();

@@ -7,6 +7,7 @@ interface LoginPageProps {
   notice?: string | null;
 }
 
+// Login page: log in, create an account, or continue as guest.
 export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn, notice }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
@@ -15,6 +16,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn, notice }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Switches between the Log in and Create account tabs.
   const switchMode = (next: 'login' | 'signup') => {
     setMode(next);
     setError(null);
@@ -22,6 +24,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn, notice }) => {
     setConfirm('');
   };
 
+  // Logs in or creates the account, depending on the tab.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -40,6 +43,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSignedIn, notice }) => {
     }
   };
 
+  // Continue as guest.
   const handleGuest = async () => {
     setError(null);
     setBusy(true);

@@ -27,7 +27,7 @@ import { PickupNoticeDialog } from './components/PickupNoticeDialog';
 import { ClaimDecisionDialog } from './components/ClaimDecisionDialog';
 import { firstUnseenDecision, markDecisionSeen } from './lib/claimNotices';
 import { hasUnseenNotice } from './lib/pickup';
-import { markPickupNoticeSeen } from './lib/db';
+import { deleteFoundItem, markPickupNoticeSeen } from './lib/db';
 import { storageModeLabel } from './lib/firebase';
 import {
   checkVerificationNow,
@@ -51,8 +51,10 @@ import { LoginPage } from './components/LoginPage';
 // Image and description are combined: 60% photo, 40% description.
 const ALPHA = 0.6;
 
+// The whole app: login, page switching, and the data every page shares.
 export default function App() {
   const [user, setUserState] = useState<SessionUser | null | undefined>(undefined);
+  // Stores who is logged in and tells the database layer their role.
   const setUser = useCallback((u: SessionUser | null | undefined) => {
     setDbWriter(u ? (u.isGuest ? 'guest' : u.role) : null, u?.email ?? '');
     setUserState(u);
@@ -69,19 +71,23 @@ export default function App() {
   const [, setDecisionTick] = useState(0);
 
   const isAdmin = user?.role === 'admin';
+  // True for students and admins, false for guests.
   const hasAccount = Boolean(user && !user.isGuest);
   const page: PageId =
     (!isAdmin && ADMIN_PAGES.includes(activePage)) || (!hasAccount && activePage === 'reports')
       ? 'search'
       : activePage;
 
+  // Watches the login: runs when the app opens and whenever someone logs in or out.
   useEffect(() => watchSession(setUser), [setUser]);
 
+  // Reloads all found items from the database.
   const refreshItems = useCallback(async () => {
     const loaded = await getAllFoundItems();
     setItems(loaded);
   }, []);
 
+  // Reloads the logged-in student's own claims and missing-item reports.
   const refreshMine = useCallback(async () => {
     const [claims, reports] = await Promise.all([getMyClaims(), getMyLostReports()]);
     setMyClaims(claims);
@@ -131,6 +137,7 @@ export default function App() {
     });
   }, [user, refreshItems]);
 
+  // Logs out and clears everything shown on screen.
   const handleLogout = async () => {
     await signOut();
     setUser(null);
@@ -143,6 +150,7 @@ export default function App() {
     setMyReports([]);
   };
 
+  // Saves what the user did with a search result (for example, 'not mine').
   const logDecision = (
     candidate: RankedCandidate,
     decision: 'confirmed' | 'rejected' | 'undo',
@@ -163,6 +171,7 @@ export default function App() {
     });
   };
 
+  // Student presses 'This is mine': files the claim, then reloads.
   const claimItem = async (item: FoundItem, answer: string) => {
     if (!user || user.isGuest) throw new Error('Log in with an account to claim an item.');
     await submitClaim(item.id, answer);
@@ -171,6 +180,7 @@ export default function App() {
     return fresh.find((i) => i.id === item.id) ?? item;
   };
 
+  // Report as missing: saves the search as a missing-item report.
   const handleSaveReport = async (result: SearchExecutionResult) => {
     if (!user || user.isGuest) throw new Error('Log in with an account to save a lost report.');
     await saveLostReport(createLostReport(result, user.email));
@@ -178,9 +188,12 @@ export default function App() {
   };
 
   const newMatchCount = myReports.reduce((n, r) => n + unseenMatches(r).length, 0);
+  // A report with an SSC Office notice the student has not seen yet (shows the pop-up).
   const pickupReport = myReports.find(hasUnseenNotice);
+  // A claim the admin decided that the student has not been told about yet (shows the pop-up).
   const decisionClaim = hasAccount && user ? firstUnseenDecision(myClaims, user.email) : undefined;
 
+  // Requests verification for a result from the Results page.
   const handleRequestVerification = async (
     item: FoundItem,
     candidate: RankedCandidate,
@@ -349,7 +362,11 @@ export default function App() {
                   onSaveReport={hasAccount ? handleSaveReport : undefined}
                   alpha={ALPHA}
                   latestResult={latestResult}
-                  onSearchCompleted={setLatestResult}
+                  onSearchCompleted={(result) => {
+                    setLatestResult(result);
+                    setActivePage('results');
+                    window.scrollTo({ top: 0 });
+                  }}
                   onLogRecorded={async () => {}}
                   onRequestVerification={handleRequestVerification}
                   onDecisionLogged={logDecision}
@@ -385,6 +402,11 @@ export default function App() {
                     await claimItem(item, answer);
                   }}
                   onGoToSearch={() => setActivePage('search')}
+                  isAdmin={user.role === 'admin'}
+                  onDelete={async (item) => {
+                    await deleteFoundItem(item.id);
+                    await refreshItems();
+                  }}
                 />
               )}
 

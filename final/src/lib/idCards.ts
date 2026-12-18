@@ -1,7 +1,9 @@
 import { PRIVATE_ID_CATEGORY, type FoundItem } from '../types';
+import { MAX_NAME_ON_ID, checkDateFound, cleanItemText } from './fieldLimits';
 import { getNextItemId, saveFoundItem, saveItemSecret } from './db';
 import { validateAndPreprocessImage } from './imageProcessor';
 
+// Splits a name into lowercase words without accents, for name matching.
 function nameTokens(name: string): string[] {
   return name
     .toLowerCase()
@@ -22,10 +24,12 @@ export async function registerIdCard(params: {
   locationFound: string;
   dateFound: string;
 }): Promise<FoundItem> {
-  const name = params.nameOnId.trim().replace(/\s+/g, ' ');
-  if (nameTokens(name).length < 2) {
+  const name = params.nameOnId.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME_ON_ID);
+  if (nameTokens(name).filter((t) => /[a-z]/.test(t)).length < 2) {
     throw new Error('Enter the full name printed on the ID (first and last name).');
   }
+  const dateFound = checkDateFound(params.dateFound);
+  const text = cleanItemText(params.description, params.locationFound);
   const privatePhoto = params.photo
     ? (await validateAndPreprocessImage(params.photo)).imageDataUrl
     : undefined;
@@ -36,9 +40,9 @@ export async function registerIdCard(params: {
     imageDataUrl: '',
     imageHash: '',
     category: PRIVATE_ID_CATEGORY,
-    description: params.description.trim(),
-    locationFound: params.locationFound.trim() || 'Lost & Found Desk',
-    dateFound: params.dateFound || now.slice(0, 10),
+    description: text.description,
+    locationFound: text.locationFound || 'Lost & Found Desk',
+    dateFound,
     createdAt: now,
     updatedAt: now,
     baselineFeatures: { hsvHistogram: [], dHashHex: '' },
@@ -67,12 +71,15 @@ export function findIdCardsByName(items: FoundItem[], typedName: string): FoundI
   if (typed.length < 2) return [];
   return items.filter((item) => {
     if (item.category !== PRIVATE_ID_CATEGORY || !item.nameOnId) return false;
-    if (item.verificationStatus === 'returned') return false;
-    const onId = new Set(nameTokens(item.nameOnId));
-    return typed.every((t) => onId.has(t));
+    if (item.verificationStatus === 'returned' || item.verificationStatus === 'approved') return false;
+    const onIdList = nameTokens(item.nameOnId);
+    const onId = new Set(onIdList);
+    // the first name on the ID must be typed too, so a surname alone lists no one
+    return typed.includes(onIdList[0]) && typed.every((t) => onId.has(t));
   });
 }
 
+// True if the item is an ID card (its photo is never shown).
 export function isIdCard(item: FoundItem): boolean {
   return item.category === PRIVATE_ID_CATEGORY;
 }

@@ -30,6 +30,7 @@ export const MAX_SIDE = 800;
 const JPEG_QUALITY = 0.88;
 export const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
+// Average brightness and contrast of a photo.
 function lumaStats(data: Uint8ClampedArray): { mean: number; std: number } {
   let sum = 0;
   let sumSq = 0;
@@ -44,6 +45,7 @@ function lumaStats(data: Uint8ClampedArray): { mean: number; std: number } {
   return { mean, std };
 }
 
+// A 0-1 quality score from brightness and contrast.
 function scoreConsistency(mean: number, std: number): number {
   const brightness = 1 - Math.min(1, Math.abs(mean - 128) / 128);
   const contrast = Math.min(1, std / 64);
@@ -134,11 +136,13 @@ export function normalizeImageData(image: ImageData): PreprocessingStats {
   };
 }
 
+// Accepts only .jpg, .jpeg and .png file names.
 function hasValidExtension(filename: string): boolean {
   const lower = filename.toLowerCase().trim();
   return lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png');
 }
 
+// Accepts only JPEG and PNG file types.
 function hasValidMimeType(mimeType: string): boolean {
   const lower = mimeType.toLowerCase().trim();
   return (
@@ -150,6 +154,7 @@ function hasValidMimeType(mimeType: string): boolean {
   );
 }
 
+// Checks the type the browser reports for the file.
 function hasValidDeclaredType(file: File): boolean {
   const hasMime = Boolean(file.type && file.type.trim().length > 0);
   const hasExt = file.name.includes('.');
@@ -161,6 +166,7 @@ function hasValidDeclaredType(file: File): boolean {
   return true;
 }
 
+// Checks the first bytes of the file, so a renamed non-image is rejected.
 function hasValidMagicBytes(bytes: Uint8Array): boolean {
   if (bytes.length < 8) return false;
 
@@ -181,6 +187,7 @@ function hasValidMagicBytes(bytes: Uint8Array): boolean {
   return isJpeg || isPng;
 }
 
+// Opens the image so it can be drawn and resized.
 async function decodeImageBitmap(blob: Blob): Promise<ImageBitmap> {
   try {
     return await createImageBitmap(blob, { imageOrientation: 'from-image' });
@@ -189,6 +196,7 @@ async function decodeImageBitmap(blob: Blob): Promise<ImageBitmap> {
   }
 }
 
+// Turns a stored photo back into bytes.
 function dataUrlToUint8Array(dataUrl: string): Uint8Array {
   const commaIdx = dataUrl.indexOf(',');
   const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
@@ -201,6 +209,7 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array {
   return bytes;
 }
 
+// A fingerprint of the file, used to spot the same photo again.
 export async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
@@ -209,6 +218,7 @@ export async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Converts a color from RGB to HSV (hue, saturation, value).
 function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255;
   const gn = g / 255;
@@ -236,6 +246,7 @@ function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
   return [h, s, v];
 }
 
+// Baseline (no AI) features: an HSV color histogram and a 64-bit image hash (dHash).
 export function computeBaselineFeaturesFromCanvasSource(
   source: CanvasImageSource,
 ): BaselineFeatures {
@@ -307,6 +318,7 @@ export function computeBaselineFeaturesFromCanvasSource(
   };
 }
 
+// Checks an uploaded photo, resizes it, cleans it up and computes its baseline features.
 export async function validateAndPreprocessImage(
   file: File,
 ): Promise<ProcessedImageResult> {
@@ -346,6 +358,9 @@ export async function validateAndPreprocessImage(
     const srcH = bitmap.height;
     if (srcW <= 0 || srcH <= 0) {
       throw new ImageValidationError(INVALID_IMAGE_ERROR);
+    }
+    if (Math.min(srcW, srcH) < 32) {
+      throw new ImageValidationError('Image is too small. Please upload a clearer photo.');
     }
 
     const longestSide = Math.max(srcW, srcH);
@@ -388,6 +403,7 @@ export async function validateAndPreprocessImage(
   }
 }
 
+// Recomputes the baseline features of a saved photo.
 export async function recomputeBaselineFromDataUrl(
   imageDataUrl: string,
 ): Promise<BaselineFeatures> {

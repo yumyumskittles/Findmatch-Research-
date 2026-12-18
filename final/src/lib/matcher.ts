@@ -1,4 +1,5 @@
 import { embedImage, rememberImageEmbeddings } from './localAI';
+import { checkDateFound, cleanItemText } from './fieldLimits';
 import type {
   FoundItem,
   ItemCategory,
@@ -37,6 +38,7 @@ import {
   sortRankedCandidates,
 } from './similarity';
 
+// Joins the description with the AI's photo details into one text for the description AI.
 export function buildEmbeddingSourceText(
   userDescription: string,
   profile: VisualProfile,
@@ -49,6 +51,7 @@ export function buildEmbeddingSourceText(
     .join(' | ');
 }
 
+// Register item: computes all AI fingerprints for a found item and saves it.
 export async function indexFoundItemFromProcessed(params: {
   processed: ProcessedImageResult;
   category: ItemCategory;
@@ -64,6 +67,8 @@ export async function indexFoundItemFromProcessed(params: {
     throw new Error('Register ID cards one at a time in the single-item form, with the name on the ID.');
   }
   const datasetKey = params.datasetKey ?? existingItem?.datasetKey;
+  const text = cleanItemText(description, locationFound);
+  const cleanDate = existingItem ? dateFound || existingItem.dateFound : checkDateFound(dateFound);
 
   const profileCacheKey = `profile::${processed.imageHash}::${description.trim()}`;
   let visualProfile = await getCacheValue<VisualProfile>(profileCacheKey);
@@ -86,13 +91,14 @@ export async function indexFoundItemFromProcessed(params: {
   const id = existingItem ? existingItem.id : await getNextItemId();
 
   const item: FoundItem = {
+    ...existingItem,
     id,
     imageDataUrl: processed.imageDataUrl,
     imageHash: processed.imageHash,
     category,
-    description: description.trim(),
-    locationFound: locationFound.trim() || 'Lost & Found Desk',
-    dateFound: dateFound || now.slice(0, 10),
+    description: text.description,
+    locationFound: text.locationFound || 'Lost & Found Desk',
+    dateFound: cleanDate,
     createdAt: existingItem?.createdAt || now,
     updatedAt: now,
     baselineFeatures: processed.baselineFeatures,
@@ -108,6 +114,7 @@ export async function indexFoundItemFromProcessed(params: {
   return item;
 }
 
+// Register item: checks the photo, then calls indexFoundItemFromProcessed.
 export async function registerFoundItem(params: {
   file: File;
   category: ItemCategory;
@@ -125,6 +132,7 @@ export async function registerFoundItem(params: {
   });
 }
 
+// Recomputes an item's AI fingerprints after it is edited.
 export async function reindexFoundItem(item: FoundItem): Promise<FoundItem> {
   const baselineFeatures = await recomputeBaselineFromDataUrl(item.imageDataUrl);
   const visualProfile = await extractVisualProfileApi(item.imageDataUrl, item.description);
@@ -155,6 +163,7 @@ export function needsFingerprintUpdate(item: FoundItem): boolean {
   return Boolean(item.imageDataUrl) && item.category !== PRIVATE_ID_CATEGORY && !item.imageEmbeddings?.object;
 }
 
+// Recomputes only the photo fingerprint of an older item.
 export async function updateFingerprint(item: FoundItem): Promise<void> {
   await saveFoundItem({ ...item, imageEmbeddings: await embedImage(item.imageDataUrl) });
 }
@@ -164,6 +173,7 @@ export interface SearchProgressUpdate {
   percent: number;
 }
 
+// Rewords text so the system never says an item is 'confirmed' as someone's.
 function sanitizeText(text: string): string {
   // Guard against forbidden phrases in model outputs
   return text
@@ -192,10 +202,11 @@ export function searchableItems(items: FoundItem[], includeReturned = false): Fo
     (i) =>
       i.category !== PRIVATE_ID_CATEGORY &&
       i.imageDataUrl &&
-      (includeReturned || i.verificationStatus !== 'returned'),
+      (includeReturned || (i.verificationStatus !== 'returned' && i.verificationStatus !== 'approved')),
   );
 }
 
+// Search: entry point used by the Search page.
 export async function executeLostItemSearch(params: SearchParams): Promise<SearchExecutionResult> {
   const result = await runLostItemSearch({
     ...params,
@@ -212,6 +223,7 @@ export async function executeLostItemSearch(params: SearchParams): Promise<Searc
   };
 }
 
+// Search: scores every found item and ranks them (the main matching pipeline).
 async function runLostItemSearch(params: SearchParams): Promise<SearchExecutionResult> {
   const {
     processedQuery,
@@ -520,6 +532,7 @@ async function runLostItemSearch(params: SearchParams): Promise<SearchExecutionR
 
     for (const item of items) {
       const bonusCount = markCountById.get(item.id) ?? 0;
+      // Description score for this item.
       const sText = computeTextScore(queryEmbedding, item.textEmbedding, bonusCount);
       sTextMap.set(item.id, sText);
     }
@@ -550,6 +563,7 @@ async function runLostItemSearch(params: SearchParams): Promise<SearchExecutionR
       if (usedImageOnlyFallback) {
         finalScore = sImage ?? 0;
       } else {
+        // Final score = 60% photo score + 40% description score (alpha = 0.6).
         finalScore = alphaEffective * (sImage ?? 0) + (1 - alphaEffective) * (sText ?? 0);
       }
     }
@@ -630,6 +644,7 @@ async function runLostItemSearch(params: SearchParams): Promise<SearchExecutionR
 // color pre-filter picks which items to compare (keeps big databases fast).
 const FULL_COMPARE_LIMIT = 200;
 
+// Over 200 items: picks which items get the slower AI photo comparison.
 function selectShortlist(
   items: FoundItem[],
   baselineMap: Map<string, number>,
@@ -659,6 +674,7 @@ function selectShortlist(
   return result;
 }
 
+// How many items are in each category (saved in the search log).
 function countCategories(items: FoundItem[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const item of items) {
@@ -667,6 +683,7 @@ function countCategories(items: FoundItem[]): Record<string, number> {
   return counts;
 }
 
+// Builds the record of one search for the search log.
 function buildLogEntry(params: {
   config: MatchConfig;
   alphaConfigured: number;

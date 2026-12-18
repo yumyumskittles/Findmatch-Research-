@@ -1,8 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { PackageSearch, Search as SearchIcon } from 'lucide-react';
+import { PackageSearch, Search as SearchIcon, Trash2 } from 'lucide-react';
 import { PHOTO_CATEGORIES, type Claim, type FoundItem } from '../types';
 import { searchableItems } from '../lib/matcher';
 import { ClaimButton } from './ClaimButton';
+import { ItemDetailDialog } from './ItemDetailDialog';
+import { STATUS_LABEL } from '../lib/itemStatus';
+
+const BADGE: Partial<Record<FoundItem['verificationStatus'], string>> = {
+  pending_verification: 'bg-[#F5C518] text-[#111111]',
+  approved: 'bg-[#2563EB] text-white',
+  returned: 'bg-[#16A34A] text-white',
+};
 
 interface BrowsePageProps {
   items: FoundItem[];
@@ -10,17 +18,39 @@ interface BrowsePageProps {
   myClaims: Claim[];
   onClaim: (item: FoundItem, answer: string) => Promise<void>;
   onGoToSearch: () => void;
+  isAdmin?: boolean;
+  onDelete?: (item: FoundItem) => Promise<void>;
 }
 
+// How many items are shown before 'Show more'.
 const PAGE_SIZE = 24;
 
 // Every found item staff registered, newest first. ID cards are left out on
 // purpose (they are found by name on the Search page and never shown by photo).
-export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaims, onClaim, onGoToSearch }) => {
+export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaims, onClaim, onGoToSearch, isAdmin, onDelete }) => {
   const [category, setCategory] = useState<string>('all');
   const [text, setText] = useState('');
   const [showReturned, setShowReturned] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Admin: deletes an item from Browse after asking to confirm.
+  const remove = async (item: FoundItem) => {
+    if (!onDelete) return;
+    const pending = item.verificationStatus === 'pending_verification' ? '\n\nA request on this item is under review; it will be removed too.' : '';
+    if (!window.confirm(`Delete ${item.id} (${item.category}) from the database? This cannot be undone.${pending}`)) return;
+    setDeleteError(null);
+    setDeletingId(item.id);
+    try {
+      await onDelete(item);
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : `Could not delete ${item.id}.`);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const all = useMemo(
     () =>
@@ -114,6 +144,12 @@ export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaim
         </label>
       </form>
 
+      {deleteError && (
+        <p role="alert" className="text-sm text-[#E53935]">
+          {deleteError}
+        </p>
+      )}
+
       <p role="status" className="text-sm text-[#6B6B80]">
         {filtered.length === all.length
           ? `${filtered.length} item(s)`
@@ -143,7 +179,15 @@ export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaim
               className="bg-white rounded-[24px] p-4 shadow-[0_12px_28px_rgba(60,70,120,0.07)] flex flex-col justify-between gap-4"
             >
               <div>
-                <div className="relative h-48 rounded-[16px] overflow-hidden bg-[#F3EEFB]">
+                <button
+                  type="button"
+                  onClick={() => setDetailId(item.id)}
+                  aria-label={`View details for ${item.id}`}
+                  className="group block w-full relative h-48 rounded-[16px] overflow-hidden bg-[#F3EEFB] cursor-pointer"
+                >
+                  <span className="absolute bottom-2 right-3 z-10 text-white text-xs font-semibold [text-shadow:0_1px_4px_rgba(0,0,0,0.9)] group-hover:underline">
+                    View details
+                  </span>
                   <img
                     src={item.imageDataUrl}
                     alt={`Found ${item.category} ${item.id}`}
@@ -153,12 +197,15 @@ export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaim
                   <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#111111]/80 text-white text-xs font-mono-tabular font-semibold">
                     {item.id}
                   </span>
-                  {item.verificationStatus === 'pending_verification' && (
-                    <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-[#F5C518] text-[#111111] text-[11px] font-semibold">
-                      Claim under review
+                  {BADGE[item.verificationStatus] && (
+                    <span
+                      data-testid="status-badge"
+                      className={`absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${BADGE[item.verificationStatus]}`}
+                    >
+                      {STATUS_LABEL[item.verificationStatus]}
                     </span>
                   )}
-                </div>
+                </button>
                 <div className="mt-3 space-y-1.5">
                   <p className="flex flex-wrap items-center gap-x-2 text-xs text-[#6B6B80]">
                     <span className="capitalize font-semibold text-[#111111]">{item.category}</span>
@@ -172,12 +219,30 @@ export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaim
                   </p>
                 </div>
               </div>
-              <div className="pt-3 border-t border-[#ECE6F8] flex justify-end">
+              <div className="pt-3 border-t border-[#ECE6F8] flex flex-wrap items-center justify-between gap-2">
+                {isAdmin && onDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => remove(item)}
+                    disabled={deletingId === item.id}
+                    aria-label={`Delete ${item.id}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[12px] text-[#E53935] text-xs font-semibold hover:bg-[#FEF2F2] cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {deletingId === item.id ? 'Deleting...' : 'Delete'}
+                  </button>
+                ) : (
+                  <span />
+                )}
                 <ClaimButton item={item} canClaim={canClaim} myClaims={myClaims} onClaim={onClaim} />
               </div>
             </article>
           ))}
         </div>
+      )}
+
+      {detailId && all.find((i) => i.id === detailId) && (
+        <ItemDetailDialog item={all.find((i) => i.id === detailId) as FoundItem} onClose={() => setDetailId(null)} />
       )}
 
       {filtered.length > shown.length && (

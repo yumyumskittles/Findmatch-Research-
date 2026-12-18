@@ -48,12 +48,17 @@ service cloud.firestore {
     match /foundItems/{id} {
       allow read: if signedIn();
       allow create, delete: if isAdmin();
-      // Users may only flag an item as claimed; guests may only read.
+      // Users may only send an ownership request: set the item to Under review
+      // and add one 'requested' line to its public log. Guests may only read.
       allow update: if isAdmin()
         || (signedIn() && !isGuest()
+            && resource.data.verificationStatus in ['available', 'pending_verification']
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['verificationStatus', 'verificationRequestedAt'])
-            && request.resource.data.verificationStatus == 'pending_verification');
+                 .hasOnly(['verificationStatus', 'verificationRequestedAt', 'history'])
+            && request.resource.data.verificationStatus == 'pending_verification'
+            && request.resource.data.history.size() == resource.data.get('history', []).size() + 1
+            && request.resource.data.history[0:resource.data.get('history', []).size()] == resource.data.get('history', [])
+            && request.resource.data.history[resource.data.get('history', []).size()].type == 'requested');
     }
 
     match /searchLogs/{id} {

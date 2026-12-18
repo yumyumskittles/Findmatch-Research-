@@ -1,6 +1,7 @@
 import type { BaselineFeatures, ItemCategory, RankedCandidate } from '../types';
 import { ITEM_CATEGORIES } from '../types';
 
+// Baseline: how much two color histograms overlap (0-1).
 export function histogramIntersection(a: number[], b: number[]): number {
   const len = Math.min(a.length, b.length);
   let sum = 0;
@@ -10,6 +11,7 @@ export function histogramIntersection(a: number[], b: number[]): number {
   return Math.max(0, Math.min(1, sum));
 }
 
+// Baseline: how many of the 64 image-hash bits differ.
 export function dHashHammingDistance(hexA: string, hexB: string): number {
   const len = Math.min(hexA.length, hexB.length);
   let distance = 0;
@@ -28,6 +30,7 @@ export function dHashHammingDistance(hexA: string, hexB: string): number {
   return distance;
 }
 
+// Baseline score (no AI): 50% color match + 50% image hash match.
 export function computeBaselineScore(
   featA: BaselineFeatures,
   featB: BaselineFeatures,
@@ -38,6 +41,7 @@ export function computeBaselineScore(
   return Math.max(0, Math.min(1, 0.5 * histSim + 0.5 * hashSim));
 }
 
+// Cosine similarity of two lists of numbers (1 = same direction).
 export function cosineSimilarity(vecA: number[], vecB: number[]): number {
   const len = Math.min(vecA.length, vecB.length);
   if (len === 0) return 0;
@@ -59,6 +63,7 @@ export function rescaleTextCosine(cos: number): number {
   return Math.max(0, Math.min(1, (cos - 0.2) / 0.7));
 }
 
+// Description score: meaning similarity + 0.1 for each matching mark.
 export function computeTextScore(
   queryEmbedding: number[],
   itemEmbedding: number[],
@@ -70,6 +75,7 @@ export function computeTextScore(
   return Math.max(0, Math.min(1, base + bonus));
 }
 
+// Maps any category word to one of the app's categories.
 export function normalizeCategory(raw: string | undefined | null): ItemCategory {
   const v = (raw || '').toLowerCase().trim();
   const exact = ITEM_CATEGORIES.find((c) => c.toLowerCase() === v);
@@ -91,6 +97,7 @@ export function normalizeCategory(raw: string | undefined | null): ItemCategory 
   return 'other';
 }
 
+// Ranks results: highest score first; ties go to the higher photo score, then item ID.
 export function sortRankedCandidates(candidates: RankedCandidate[]): RankedCandidate[] {
   const sorted = [...candidates].sort((a, b) => {
     const scoreDiff = b.finalScore - a.finalScore;
@@ -110,11 +117,13 @@ export function sortRankedCandidates(candidates: RankedCandidate[]): RankedCandi
   }));
 }
 
+// Shows a score as a percent, like 78%.
 export function formatScorePercent(score: number | null | undefined): string {
   if (score === null || score === undefined || Number.isNaN(score)) return '—';
   return `${Math.round(score * 100)}%`;
 }
 
+// A label for a score (for example, High or Low).
 export function getConfidenceLabel(
   score: number,
 ): 'Strong candidate' | 'Possible candidate' | 'Low similarity' {

@@ -47,6 +47,7 @@ interface SearchPageProps {
   onDecisionLogged: (candidate: RankedCandidate, decision: 'rejected' | 'undo') => void;
 }
 
+// The 'How It Works' steps shown on the Search page.
 const HOW_IT_WORKS_SLIDES = [
   {
     step: '01',
@@ -70,6 +71,7 @@ const HOW_IT_WORKS_SLIDES = [
   },
 ];
 
+// Search page: upload a photo, add a description, and find matches.
 export const SearchPage: React.FC<SearchPageProps> = ({
   items,
   matchConfig,
@@ -98,16 +100,19 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const searchingRef = useRef(false);
   const [progress, setProgress] = useState<SearchProgressUpdate | null>(null);
   const [hideResult, setHideResult] = useState(false);
   const localResult = hideResult ? null : latestResult;
 
   const activeSlide = HOW_IT_WORKS_SLIDES[slideIdx];
 
+  // Scrolls down to the upload box.
   const scrollToUpload = () => {
     uploadSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  // Checks and previews the photo the student uploads.
   const handleFileSelection = async (file: File | null) => {
     setApiError(null);
     if (!file) return;
@@ -152,6 +157,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
     }
   };
 
+  // Find Matches: runs the search and opens the Results page.
   const handleRunSearch = async () => {
     setApiError(null);
 
@@ -170,6 +176,8 @@ export const SearchPage: React.FC<SearchPageProps> = ({
       return;
     }
 
+    if (searchingRef.current) return;
+    searchingRef.current = true;
     setSearching(true);
     setProgress({ stage: 'Starting search pipeline...', percent: 5 });
 
@@ -193,6 +201,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
         err instanceof Error ? err.message : 'Matching failed due to an API error.';
       setApiError(`Could not complete matching: ${message}`);
     } finally {
+      searchingRef.current = false;
       setSearching(false);
       setProgress(null);
     }

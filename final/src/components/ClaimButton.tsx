@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { CheckCircle2, Clock, XCircle } from 'lucide-react';
 import type { Claim, FoundItem } from '../types';
 
@@ -15,6 +15,7 @@ export const ClaimButton: React.FC<ClaimButtonProps> = ({ item, canClaim, myClai
   const [open, setOpen] = useState(false);
   const [answer, setAnswer] = useState('');
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const mine = myClaims.find((c) => c.itemId === item.id);
@@ -23,25 +24,34 @@ export const ClaimButton: React.FC<ClaimButtonProps> = ({ item, canClaim, myClai
   if (item.verificationStatus === 'returned') {
     return (
       <span className={`${pill} bg-[#ECFDF5] text-[#166534]`}>
-        <CheckCircle2 className="w-3.5 h-3.5" /> Returned to owner
+        <CheckCircle2 className="w-3.5 h-3.5" /> {mine?.status === 'approved' ? 'Returned to you' : 'Returned to owner'}
+      </span>
+    );
+  }
+  if (item.verificationStatus === 'approved') {
+    return (
+      <span className={`${pill} bg-[#EFF6FF] text-[#1D4ED8]`}>
+        <CheckCircle2 className="w-3.5 h-3.5" />{' '}
+        {mine?.status === 'approved' ? 'Approved: collect it at the SSC Office' : 'Approved for its owner'}
       </span>
     );
   }
   if (mine?.status === 'pending') {
     return (
       <span className={`${pill} bg-[#F3EEFB] text-[#6C5CE7]`}>
-        <Clock className="w-3.5 h-3.5" /> Your claim is being reviewed
+        <Clock className="w-3.5 h-3.5" /> Your request is under review
       </span>
     );
   }
   if (!canClaim) {
     return (
       <span className={`${pill} bg-[#F7F5FC] text-[#6B6B80] font-medium`}>
-        Log in with an account to claim this item
+        Log in with an account to request this item
       </span>
     );
   }
 
+  // Sends the claim with the student's answer about a hidden detail.
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -49,14 +59,17 @@ export const ClaimButton: React.FC<ClaimButtonProps> = ({ item, canClaim, myClai
       setError('Describe something about the item that is not shown in the photo.');
       return;
     }
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true);
     try {
       await onClaim(item, answer);
       setOpen(false);
       setAnswer('');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not send the claim.');
+      setError(err instanceof Error ? err.message : 'Could not send the request.');
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -65,11 +78,11 @@ export const ClaimButton: React.FC<ClaimButtonProps> = ({ item, canClaim, myClai
     <div className="flex flex-col items-end gap-2 w-full sm:w-auto">
       {mine?.status === 'rejected' && !open && (
         <span className="inline-flex items-center gap-1 text-[11px] text-[#B91C1C]">
-          <XCircle className="w-3 h-3" /> Your earlier claim was not approved
+          <XCircle className="w-3 h-3" /> Your earlier request was not approved
         </span>
       )}
       {item.verificationStatus === 'pending_verification' && !mine && !open && (
-        <span className="text-[11px] text-[#6B6B80]">Someone else has also claimed this</span>
+        <span className="text-[11px] text-[#6B6B80]">Under review: someone else also sent a request</span>
       )}
       {!open ? (
         <button
@@ -122,7 +135,7 @@ export const ClaimButton: React.FC<ClaimButtonProps> = ({ item, canClaim, myClai
               disabled={sending}
               className="px-4 py-2 rounded-xl bg-[#6C5CE7] text-white text-xs font-semibold hover:bg-[#5D4CE0] cursor-pointer disabled:opacity-60"
             >
-              {sending ? 'Sending...' : 'Send claim'}
+              {sending ? 'Sending...' : 'Send request'}
             </button>
           </div>
         </form>

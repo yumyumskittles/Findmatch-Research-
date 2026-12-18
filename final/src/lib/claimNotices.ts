@@ -2,10 +2,12 @@ import type { Claim } from '../types';
 
 const KEY_PREFIX = 'findmatch_claim_seen::';
 
+// Browser storage key for the claims this student has already been told about.
 function seenKey(email: string): string {
   return `${KEY_PREFIX}${email.toLowerCase()}`;
 }
 
+// Reads which claim decisions this student has already seen.
 function readSeen(email: string): Set<string> {
   try {
     const raw = localStorage.getItem(seenKey(email));
@@ -23,6 +25,7 @@ export function firstUnseenDecision(claims: Claim[], email: string): Claim | und
     .sort((a, b) => (a.decidedAt || '').localeCompare(b.decidedAt || ''))[0];
 }
 
+// Remembers that the student closed the pop-up for this claim.
 export function markDecisionSeen(claim: Claim, email: string): void {
   const seen = readSeen(email);
   seen.add(claim.id);
@@ -33,9 +36,10 @@ export function markDecisionSeen(claim: Claim, email: string): void {
   }
 }
 
+// The text shown to the student for an approved or rejected claim.
 export function claimDecisionMessage(claim: Claim): string {
   if (claim.status === 'approved') {
-    return 'Your claim was approved, and the item is now marked as returned to you. If you have not picked it up yet, bring a valid ID to the SSC Office.';
+    return 'Your request was approved. Bring a valid ID to the SSC Office to collect your item.';
   }
-  return 'Your claim was not approved. If you think this is a mistake, please visit the SSC Office with a valid ID.';
+  return 'Your request was not approved. If you think this is a mistake, please visit the SSC Office with a valid ID.';
 }

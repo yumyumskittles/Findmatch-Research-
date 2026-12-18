@@ -9,11 +9,13 @@ interface MyClaimsListProps {
   items: FoundItem[];
 }
 
+// Shows a date like 'December 17, 2026'.
 function formatDate(iso?: string): string {
   if (!iso) return '';
   return new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
+// My claims: each item the student claimed and its status (being reviewed, approved, not approved).
 export const MyClaimsList: React.FC<MyClaimsListProps> = ({ claims, items }) => {
   if (claims.length === 0) return null;
   const itemById = new Map(items.map((i) => [i.id, i]));
@@ -49,24 +51,32 @@ export const MyClaimsList: React.FC<MyClaimsListProps> = ({ claims, items }) => 
                   Item {claim.itemId}
                   {item ? ` · ${item.category}` : ''}
                 </p>
-                <p className="text-xs text-[#6B6B80]">Claimed on {formatDate(claim.createdAt)}</p>
+                <p className="text-xs text-[#6B6B80]">Requested on {formatDate(claim.createdAt)}</p>
                 {claim.status === 'pending' && (
                   <p className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-[12px] text-xs font-semibold bg-[#F3EEFB] text-[#6C5CE7]">
-                    <Clock className="w-3.5 h-3.5" /> Being reviewed
+                    <Clock className="w-3.5 h-3.5" /> Under review
                   </p>
                 )}
-                {claim.status === 'approved' && (
+                {claim.status === 'approved' && item?.verificationStatus === 'returned' ? (
                   <p className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-[12px] text-xs font-semibold bg-[#ECFDF5] text-[#166534]">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Returned to you {item.returnedAt ? formatDate(item.returnedAt) : ''}
+                  </p>
+                ) : claim.status === 'approved' ? (
+                  <p className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-[12px] text-xs font-semibold bg-[#EFF6FF] text-[#1D4ED8]">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Approved {formatDate(claim.decidedAt)}
                   </p>
-                )}
+                ) : null}
                 {claim.status === 'rejected' && (
                   <p className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-[12px] text-xs font-semibold bg-[#FEF2F2] text-[#B91C1C]">
                     <XCircle className="w-3.5 h-3.5" /> Not approved
                   </p>
                 )}
                 {claim.status !== 'pending' && (
-                  <p className="mt-2 text-sm text-[#333333]">{claimDecisionMessage(claim)}</p>
+                  <p className="mt-2 text-sm text-[#333333]">
+                    {claim.status === 'approved' && item?.verificationStatus === 'returned'
+                      ? 'Staff handed this item over to you.'
+                      : claimDecisionMessage(claim)}
+                  </p>
                 )}
               </div>
             </li>

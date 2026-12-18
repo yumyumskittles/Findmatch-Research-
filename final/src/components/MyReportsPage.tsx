@@ -16,6 +16,7 @@ interface MyReportsPageProps {
   onGoToSearch: () => void;
 }
 
+// My Reports page: the student's claims, missing-item reports, their matches and SSC Office notices.
 export const MyReportsPage: React.FC<MyReportsPageProps> = ({
   reports,
   items,
@@ -40,6 +41,7 @@ export const MyReportsPage: React.FC<MyReportsPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Runs an action (close or delete a report) and shows any error.
   const run = async (fn: () => Promise<void>) => {
     setError(null);
     try {

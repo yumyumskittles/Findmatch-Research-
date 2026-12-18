@@ -13,8 +13,10 @@ interface NavbarProps {
   onLogout: () => void;
 }
 
+// Pages only admins can open.
 export const ADMIN_PAGES: PageId[] = ['register', 'evaluation', 'admin'];
 
+// Every page in the top menu, in order.
 const ALL_NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'search', label: 'Search' },
   { id: 'browse', label: 'Browse' },
@@ -26,6 +28,7 @@ const ALL_NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'about', label: 'About' },
 ];
 
+// Top menu: page links, the logged-in email and Log out.
 export const Navbar: React.FC<NavbarProps> = ({
   activePage,
   onNavigate,
@@ -42,6 +45,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       (isAdmin || !ADMIN_PAGES.includes(i.id)) && !(user.isGuest && i.id === 'reports'),
   );
 
+  // Opens a page and closes the phone menu.
   const handleSelect = (page: PageId) => {
     onNavigate(page);
     setDrawerOpen(false);

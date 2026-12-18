@@ -37,6 +37,7 @@ interface EvaluationPageProps {
   alpha: number;
 }
 
+// The 10 System Usability Scale survey questions.
 const SUS_ITEMS = [
   'I think that I would like to use this system frequently.',
   'I found the system unnecessarily complex.',
@@ -50,8 +51,10 @@ const SUS_ITEMS = [
   'I needed to learn a lot of things before I could get going with this system.',
 ];
 
+// Shows a number like 0.78 as 78.0%.
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
+// Evaluation page: test searches, accuracy by method, McNemar test, no-match test and SUS.
 export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) => {
   const [queries, setQueries] = useState<EvaluationQuery[]>([]);
   const [run, setRun] = useState<EvaluationRun | null>(null);
@@ -66,6 +69,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
   const [susRatings, setSusRatings] = useState<number[]>(Array(10).fill(0));
   const [susScores, setSusScores] = useState<number[]>([]);
 
+  // Reloads the list of test searches.
   const refreshQueries = async () => {
     setQueries(await getAllEvaluationQueries());
   };
@@ -83,6 +87,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
     }
   }, [items, newExpected]);
 
+  // Checks the photo chosen for a new test search.
   const handleImage = async (file: File | null) => {
     setError(null);
     if (!file) return;
@@ -95,6 +100,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
     }
   };
 
+  // Saves a new test search (photo, description, correct item).
   const handleAddQuery = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -125,6 +131,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
     }
   };
 
+  // Runs the full evaluation and shows the results.
   const handleRun = async () => {
     setError(null);
     if (items.length === 0) {
@@ -152,6 +159,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
     }
   };
 
+  // Downloads the evaluation results as a CSV file.
   const handleDownload = () => {
     if (!run) return;
     const blob = new Blob([evaluationToCsv(run)], { type: 'text/csv' });
@@ -163,6 +171,7 @@ export const EvaluationPage: React.FC<EvaluationPageProps> = ({ items, alpha }) 
     URL.revokeObjectURL(url);
   };
 
+  // Computes the SUS score from the survey answers.
   const handleSusSubmit = () => {
     setError(null);
     try {

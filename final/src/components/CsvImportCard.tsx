@@ -16,6 +16,7 @@ interface CsvImportCardProps {
   ) => Promise<ImportReport>;
 }
 
+// Admin: upload a CSV file and its photos to add many items or test searches.
 export const CsvImportCard: React.FC<CsvImportCardProps> = ({
   title,
   description,
@@ -35,6 +36,7 @@ export const CsvImportCard: React.FC<CsvImportCardProps> = ({
 
   const busy = progress !== null;
 
+  // Runs the CSV import and shows how many rows were added.
   const handleImport = async () => {
     setError(null);
     setReport(null);

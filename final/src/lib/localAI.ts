@@ -21,6 +21,7 @@ let clipVisionPromise: Promise<{ processor: any; model: any }> | null = null;
 let clipTextPromise: Promise<{ tokenizer: any; model: any }> | null = null;
 let sentencePromise: Promise<any> | null = null;
 
+// Loads the CLIP image model (once) - the photo AI.
 function getClipVision() {
   if (!clipVisionPromise) {
     clipVisionPromise = (async () => {
@@ -32,6 +33,7 @@ function getClipVision() {
   return clipVisionPromise;
 }
 
+// Loads the CLIP text model (once) - used to find the object and guess the category.
 function getClipText() {
   if (!clipTextPromise) {
     clipTextPromise = (async () => {
@@ -43,6 +45,7 @@ function getClipText() {
   return clipTextPromise;
 }
 
+// Loads the MiniLM sentence model (once) - the description AI.
 function getSentenceModel() {
   if (!sentencePromise) {
     sentencePromise = pipeline('feature-extraction', TEXT_MODEL);
@@ -50,6 +53,7 @@ function getSentenceModel() {
   return sentencePromise;
 }
 
+// Scales a list of numbers to length 1 so they can be compared.
 function normalize(values: ArrayLike<number>): number[] {
   let sum = 0;
   for (let i = 0; i < values.length; i++) sum += values[i] * values[i];
@@ -59,6 +63,7 @@ function normalize(values: ArrayLike<number>): number[] {
   return out;
 }
 
+// Similarity of two normalized lists (1 = the same).
 function dot(a: number[], b: number[]): number {
   let s = 0;
   const n = Math.min(a.length, b.length);
@@ -66,6 +71,7 @@ function dot(a: number[], b: number[]): number {
   return s;
 }
 
+// A short key for a photo, used to cache its AI result.
 function quickHash(str: string): string {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -89,6 +95,7 @@ export interface ImageEmbeddings {
 
 const imageCache = new Map<string, ImageEmbeddings>();
 
+// Runs CLIP on one image and returns its numbers (embedding).
 async function embedRawImage(raw: any): Promise<number[]> {
   const { processor, model } = await getClipVision();
   const inputs = await processor(raw);
@@ -96,6 +103,7 @@ async function embedRawImage(raw: any): Promise<number[]> {
   return normalize(image_embeds.data as Float32Array);
 }
 
+// Loads a stored photo as an image the browser can draw.
 function loadHtmlImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -110,6 +118,7 @@ export function rememberImageEmbeddings(dataUrl: string, emb: ImageEmbeddings): 
   imageCache.set(quickHash(dataUrl), emb);
 }
 
+// Photo AI: numbers for the whole photo and for the crop that looks most like an object.
 export async function embedImage(dataUrl: string): Promise<ImageEmbeddings> {
   const key = quickHash(dataUrl);
   const cached = imageCache.get(key);
@@ -171,6 +180,7 @@ const CATEGORY_PROMPTS: Array<[string, string]> = [
 
 let categoryTextEmbeds: number[][] | null = null;
 
+// CLIP numbers for short texts like 'a photo of a bag'.
 export async function clipTextEmbeds(prompts: string[]): Promise<number[][]> {
   const { tokenizer, model } = await getClipText();
   const tokens = tokenizer(prompts, { padding: true, truncation: true });
@@ -180,6 +190,7 @@ export async function clipTextEmbeds(prompts: string[]): Promise<number[][]> {
   return prompts.map((_, i) => normalize(Array.from(data.slice(i * dim, (i + 1) * dim))));
 }
 
+// CLIP numbers for each item category, used to guess the category.
 async function getCategoryTextEmbeds(): Promise<number[][]> {
   if (!categoryTextEmbeds) categoryTextEmbeds = await clipTextEmbeds(CATEGORY_PROMPTS.map((p) => p[1]));
   return categoryTextEmbeds;
@@ -245,6 +256,7 @@ async function bestObjectCrop(dataUrl: string): Promise<number[]> {
   return best;
 }
 
+// Guesses the item category (bag, phone, bottle...) from the photo.
 export async function classifyCategory(image: ImageEmbeddings): Promise<string> {
   await getCategoryTextEmbeds();
   if (!categoryTextEmbeds) return 'other';
@@ -294,6 +306,7 @@ function colorName(r: number, g: number, b: number): string {
   return 'pink';
 }
 
+// The main colors in a photo, as names.
 export async function dominantColors(dataUrl: string, maxColors = 2): Promise<string[]> {
   const img = await loadHtmlImage(dataUrl);
   const size = 48;

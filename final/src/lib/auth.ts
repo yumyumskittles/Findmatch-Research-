@@ -30,6 +30,7 @@ export interface SessionUser {
 export const GUEST_LABEL = 'Guest';
 const GUEST_KEY = 'findmatch_guest';
 
+// The session object used for a guest (search and browse only).
 function guestSession(uid = 'guest'): SessionUser {
   return { uid, email: GUEST_LABEL, role: 'user', isGuest: true };
 }
@@ -49,6 +50,7 @@ export function isOwnerEmail(email: string): boolean {
   return ADMIN_EMAILS.includes(email.trim().toLowerCase());
 }
 
+// Decides if an account is 'admin' or 'user'. Built-in admin emails must be verified first.
 function roleFor(email: string, rec: AccountRecord | null, emailVerified = true): Role {
   // In Firebase mode an owner must prove they own the email first.
   if (isOwnerEmail(email)) return emailVerified ? 'admin' : 'user';
@@ -57,15 +59,20 @@ function roleFor(email: string, rec: AccountRecord | null, emailVerified = true)
 
 const REMOVED_MESSAGE = 'This account was removed by an admin.';
 
+// Checks the email format and password length. Returns an error message or null.
 export function validateCredentials(email: string, password: string): string | null {
   const e = email.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return 'Please enter a valid email address.';
   if (password.length < MIN_PASSWORD_LENGTH) {
     return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
   }
+  if (!password.trim()) return 'Password cannot be only spaces.';
+  if (password.length > 128) return 'Password must be 128 characters or fewer.';
+  if (e.length > 254) return 'Please enter a valid email address.';
   return null;
 }
 
+// Builds the logged-in user object the app uses (uid, email, role).
 function toSession(
   uid: string,
   email: string,
@@ -76,6 +83,7 @@ function toSession(
   return { uid, email: clean, role: roleFor(clean, rec, emailVerified) };
 }
 
+// Local Mode only: saves a new account with a salted, hashed password.
 async function newLocalAccount(email: string, password: string, role: Role, createdBy?: string) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const rec: AccountRecord = {
@@ -104,6 +112,7 @@ async function refreshVerification(u: User): Promise<boolean> {
   return u.emailVerified;
 }
 
+// Firebase: reads the user's account record, or creates it with role 'user' the first time.
 async function ensureFirebaseProfile(email: string): Promise<AccountRecord> {
   const existing = await getAccount(email);
   if (existing) return existing;
@@ -113,17 +122,20 @@ async function ensureFirebaseProfile(email: string): Promise<AccountRecord> {
 }
 
 let authInstance: Auth | null = null;
+// The Firebase Authentication instance (created once).
 function firebaseAuth(): Auth {
   if (!authInstance) authInstance = getAuth(getFirebaseApp());
   return authInstance;
 }
 
+// Converts bytes to text so they can be stored.
 function bytesToBase64(bytes: Uint8Array): string {
   let s = '';
   bytes.forEach((b) => (s += String.fromCharCode(b)));
   return btoa(s);
 }
 
+// Converts stored text back to bytes.
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -131,6 +143,7 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+// Local Mode only: hashes a password (PBKDF2) so it is never stored as plain text.
 async function hashPassword(password: string, salt: Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -149,6 +162,7 @@ async function hashPassword(password: string, salt: Uint8Array): Promise<string>
   return bytesToBase64(new Uint8Array(bits));
 }
 
+// Turns Firebase error codes into simple messages for the user.
 function firebaseMessage(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   switch (code) {
@@ -169,6 +183,7 @@ function firebaseMessage(err: unknown): string {
   }
 }
 
+// Create account: makes a new user in Firebase (or Local Mode) and logs them in.
 export async function signUp(email: string, password: string): Promise<SessionUser> {
   const problem = validateCredentials(email, password);
   if (problem) throw new Error(problem);
@@ -200,6 +215,7 @@ export async function signUp(email: string, password: string): Promise<SessionUs
   return toSession(clean, clean, rec);
 }
 
+// Log in with email and password.
 export async function signIn(email: string, password: string): Promise<SessionUser> {
   const clean = email.trim().toLowerCase();
   if (!clean || !password) throw new Error('Please enter your email and password.');
@@ -229,6 +245,7 @@ export async function signIn(email: string, password: string): Promise<SessionUs
   return toSession(clean, clean, rec);
 }
 
+// Continue as guest: an anonymous Firebase login that can only search and browse.
 export async function signInAsGuest(): Promise<SessionUser> {
   if (isFirebaseConfigured) {
     try {
@@ -243,6 +260,7 @@ export async function signInAsGuest(): Promise<SessionUser> {
   return guestSession();
 }
 
+// Log out.
 export async function signOut(): Promise<void> {
   localStorage.removeItem(GUEST_KEY);
   if (isFirebaseConfigured) {
@@ -289,6 +307,7 @@ export async function ensureFreshLogin(): Promise<boolean> {
   }
 }
 
+// Tells the app who is logged in when it opens, and again whenever that changes.
 export function watchSession(callback: (user: SessionUser | null) => void): () => void {
   // In Firebase mode guests are real (anonymous) Firebase sign-ins. A leftover
   // browser-only guest flag would look logged in but be refused by the database.
@@ -353,6 +372,7 @@ export interface AccountInfo {
   createdBy?: string;
 }
 
+// Admin: lists every account for the Accounts section.
 export async function listAccounts(): Promise<AccountInfo[]> {
   const records = (await getAllAccounts()).filter((r) => !r.removed);
   return records.map((r) => ({
@@ -364,6 +384,7 @@ export async function listAccounts(): Promise<AccountInfo[]> {
   }));
 }
 
+// Admin: creates an account for someone else without logging the admin out.
 export async function adminCreateAccount(
   admin: SessionUser,
   email: string,
@@ -399,6 +420,7 @@ export async function adminCreateAccount(
   await newLocalAccount(clean, password, role, admin.email);
 }
 
+// Admin: makes an account an admin or a normal user.
 export async function adminSetRole(admin: SessionUser, email: string, role: Role): Promise<void> {
   if (admin.role !== 'admin') throw new Error('Only admins can change roles.');
   if (isOwnerEmail(email)) throw new Error('Owner accounts are always admin.');
@@ -408,6 +430,7 @@ export async function adminSetRole(admin: SessionUser, email: string, role: Role
   await saveAccount({ ...rec, role });
 }
 
+// Admin: removes an account so it can no longer log in.
 export async function adminRemoveAccount(admin: SessionUser, email: string): Promise<void> {
   if (admin.role !== 'admin') throw new Error('Only admins can remove accounts.');
   if (isOwnerEmail(email)) throw new Error('Owner accounts cannot be removed.');

@@ -10,6 +10,7 @@ interface PickupNoticeDialogProps {
   onClose: () => void;
 }
 
+// Pop-up: 'Please come to SSC OFFICE on or before {date} to verify and claim your things.'
 export const PickupNoticeDialog: React.FC<PickupNoticeDialogProps> = ({ report, item, onClose }) => {
   const notice = report.pickupNotice;
   if (!notice) return null;

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, EyeOff, XCircle } from 'lucide-react';
 import type { Claim, FoundItem, ItemSecret } from '../types';
-import { decideClaim, getAllClaims, getAllItemSecrets } from '../lib/db';
+import { decideClaim, getAllClaims, getAllItemSecrets, markItemReturned } from '../lib/db';
 
 interface ClaimsReviewProps {
   items: FoundItem[];
@@ -23,6 +23,7 @@ export const ClaimsReview: React.FC<ClaimsReviewProps> = ({ items, onDecided }) 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Reloads all claims and the items' hidden details.
   const refresh = useCallback(async () => {
     const [c, s] = await Promise.all([getAllClaims(), getAllItemSecrets()]);
     setClaims(c);
@@ -33,12 +34,13 @@ export const ClaimsReview: React.FC<ClaimsReviewProps> = ({ items, onDecided }) 
     refresh().catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load claims.'));
   }, [refresh]);
 
+  // Approves (item becomes Approved, waiting to be collected) or rejects a request after asking to confirm.
   const decide = async (claim: Claim, approve: boolean) => {
     const item = items.find((i) => i.id === claim.itemId);
     const label = item?.nameOnId ? `${claim.itemId} (${item.nameOnId})` : claim.itemId;
     const question = approve
-      ? `Approve ${claim.claimantEmail}'s claim on ${label}? The item will be marked as returned, and any other open claims on it will be rejected.`
-      : `Reject ${claim.claimantEmail}'s claim on ${label}?`;
+      ? `Approve ${claim.claimantEmail}'s request for ${label}? The item becomes Approved (waiting to be collected at the SSC Office), and any other open requests on it are not approved.`
+      : `Reject ${claim.claimantEmail}'s request for ${label}?`;
     if (!window.confirm(question)) return;
     setError(null);
     setBusy(claim.id);
@@ -54,6 +56,24 @@ export const ClaimsReview: React.FC<ClaimsReviewProps> = ({ items, onDecided }) 
   };
 
   const pending = claims.filter((c) => c.status === 'pending');
+  const awaiting = items.filter((i) => i.verificationStatus === 'approved');
+
+  // The verified owner collected the item: Approved -> Returned.
+  const handOver = async (item: FoundItem) => {
+    const owner = claims.find((c) => c.itemId === item.id && c.status === 'approved')?.claimantEmail;
+    if (!window.confirm(`Mark ${item.id} as returned${owner ? ` to ${owner}` : ''}? Only do this once they have collected it.`)) return;
+    setError(null);
+    setBusy(item.id);
+    try {
+      await markItemReturned(item.id);
+      await refresh();
+      await onDecided();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not mark the item as returned.');
+    } finally {
+      setBusy(null);
+    }
+  };
   const shown = showAll ? claims : pending;
   const itemById = new Map(items.map((i) => [i.id, i]));
 
@@ -121,7 +141,7 @@ export const ClaimsReview: React.FC<ClaimsReviewProps> = ({ items, onDecided }) 
                     </span>
                   </div>
                   <p className="text-xs text-[#6B6B80]">
-                    Claimed by <span className="font-semibold text-[#333333]">{claim.claimantEmail}</span> on{' '}
+                    Requested by <span className="font-semibold text-[#333333]">{claim.claimantEmail}</span> on{' '}
                     <span className="font-mono-tabular">{claim.createdAt.slice(0, 16).replace('T', ' ')}</span>
                     {claim.decidedBy && (
                       <>
@@ -156,7 +176,7 @@ export const ClaimsReview: React.FC<ClaimsReviewProps> = ({ items, onDecided }) 
                       onClick={() => decide(claim, true)}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] cursor-pointer disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Approve &amp; mark returned
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Approve
                     </button>
                     <button
                       type="button"
@@ -173,6 +193,45 @@ export const ClaimsReview: React.FC<ClaimsReviewProps> = ({ items, onDecided }) 
           })}
         </div>
       )}
+
+      <div aria-label="Waiting to be collected" role="region" className="mt-8 pt-6 border-t border-[#ECE6F8]">
+        <h3 className="font-display text-lg font-semibold text-[#111111]">Waiting to be collected ({awaiting.length})</h3>
+        <p className="mt-1 text-sm text-[#6B6B80]">
+          Approved items. Mark one as returned once its owner collects it at the SSC Office.
+        </p>
+        {awaiting.length === 0 ? (
+          <p className="mt-4 text-sm text-[#6B6B80]">Nothing is waiting to be collected.</p>
+        ) : (
+          <ul className="mt-4 space-y-3">
+            {awaiting.map((item) => {
+              const owner = claims.find((c) => c.itemId === item.id && c.status === 'approved')?.claimantEmail;
+              return (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#ECE6F8] p-3">
+                  <div className="text-sm">
+                    <p className="font-semibold text-[#111111]">
+                      <span className="font-mono-tabular">{item.id}</span> · <span className="capitalize">{item.category}</span>
+                      {item.nameOnId ? ` (${item.nameOnId})` : ''}
+                    </p>
+                    <p className="text-xs text-[#6B6B80]">
+                      Owner: {owner || 'unknown'}
+                      {item.approvedAt ? ` · approved ${new Date(item.approvedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy === item.id}
+                    onClick={() => handOver(item)}
+                    aria-label={`Mark ${item.id} as returned`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Mark as returned
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 };

@@ -28,6 +28,7 @@ export function wilsonInterval(successes: number, n: number): [number, number] {
   return [Math.max(0, (centre - margin) / denom), Math.min(1, (centre + margin) / denom)];
 }
 
+// Math helper used to turn the McNemar value into a p-value.
 function erfc(x: number): number {
   const z = Math.abs(x);
   const t = 1 / (1 + 0.5 * z);
@@ -59,6 +60,7 @@ export function mcnemarTest(b: number, c: number): { chiSquare: number; pValue: 
   return { chiSquare, pValue };
 }
 
+// Turns the rank of the correct item in each test into Top-1, Top-5 and MRR.
 export function summarizeRanks(config: MatchConfig, ranks: number[]): ConfigEvaluation {
   const n = ranks.length;
   const top1Hits = ranks.filter((r) => r === 1).length;
@@ -76,6 +78,7 @@ export function summarizeRanks(config: MatchConfig, ranks: number[]): ConfigEval
   };
 }
 
+// Turns a stored photo back into a file so it can be searched.
 export async function dataUrlToFile(dataUrl: string, name: string): Promise<File> {
   const res = await fetch(dataUrl);
   const blob = await res.blob();
@@ -83,6 +86,7 @@ export async function dataUrlToFile(dataUrl: string, name: string): Promise<File
   return new File([blob], name, { type });
 }
 
+// Evaluation: runs every test search with all 4 methods, plus the no-match test.
 export async function runEvaluation(params: {
   queries: EvaluationQuery[];
   items: FoundItem[];
@@ -200,6 +204,7 @@ export async function runEvaluation(params: {
   };
 }
 
+// Exports the evaluation results as a CSV file.
 export function evaluationToCsv(run: EvaluationRun): string {
   const header = ['query_id', 'label', 'condition', 'expected_item', ...EVAL_CONFIGS.map((c) => `rank_${c}`), 'score_gap_combined', 'top_score_item_present', 'top_score_item_removed'];
   const rows = run.perQuery.map((q) => [
@@ -225,6 +230,7 @@ export function computeSusScore(ratings: number[]): number {
   return sum * 2.5;
 }
 
+// A word for a SUS score (for example, 'Good' or 'Excellent').
 export function susAdjective(score: number): string {
   if (score < 50) return 'Not acceptable';
   if (score <= 70) return 'Marginal';

@@ -31,6 +31,7 @@ const MATERIALS = [
   'rubber', 'silicone', 'polyester', 'metal', 'wood', 'fabric',
 ];
 
+// Splits text into lowercase words.
 function tokenize(text: string): string[] {
   return text
     .toLowerCase()
@@ -101,6 +102,7 @@ export function findMatchingMark(
   return null;
 }
 
+// Guesses the item category from the description words.
 export function detectCategoryFromText(description: string): string | null {
   const t = ` ${(description || '').toLowerCase()} `;
   if (/\b(bottle|flask|tumbler|thermos)\b/.test(t)) return 'bottle';
@@ -111,12 +113,14 @@ export function detectCategoryFromText(description: string): string | null {
   return null;
 }
 
+// Finds a material word (leather, metal, plastic...) in the description.
 export function detectMaterial(description: string): string {
   const t = (description || '').toLowerCase();
   const found = MATERIALS.filter((m) => t.includes(m));
   return found.length ? found.join(', ') : 'not specified';
 }
 
+// Finds a known brand name in the description.
 export function detectBrand(description: string): string | null {
   const m = (description || '').match(/\b[A-Z]{3,}\b/);
   return m ? m[0] : null;
