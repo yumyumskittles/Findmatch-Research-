@@ -162,6 +162,7 @@ export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaim
             <PackageSearch className="w-7 h-7" />
           </div>
           <p>{all.length === 0 ? 'No found items have been registered yet.' : 'No items match these filters.'}</p>
+          {!isAdmin && (
           <button
             type="button"
             onClick={onGoToSearch}
@@ -169,6 +170,7 @@ export const BrowsePage: React.FC<BrowsePageProps> = ({ items, canClaim, myClaim
           >
             Search with a photo instead
           </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

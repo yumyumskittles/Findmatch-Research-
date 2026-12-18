@@ -39,7 +39,7 @@ import {
   type SessionUser,
 } from './lib/auth';
 import { isFirebaseConfigured } from './lib/firebase';
-import { Navbar, ADMIN_PAGES } from './components/Navbar';
+import { Navbar, ADMIN_PAGES, USER_ONLY_PAGES } from './components/Navbar';
 import { SearchPage } from './components/SearchPage';
 import { RegisterPage } from './components/RegisterPage';
 import { ResultsView } from './components/ResultsView';
@@ -73,8 +73,11 @@ export default function App() {
   const isAdmin = user?.role === 'admin';
   // True for students and admins, false for guests.
   const hasAccount = Boolean(user && !user.isGuest);
-  const page: PageId =
-    (!isAdmin && ADMIN_PAGES.includes(activePage)) || (!hasAccount && activePage === 'reports')
+  const page: PageId = isAdmin
+    ? USER_ONLY_PAGES.includes(activePage)
+      ? 'browse'
+      : activePage
+    : ADMIN_PAGES.includes(activePage) || (!hasAccount && activePage === 'reports')
       ? 'search'
       : activePage;
 
@@ -319,7 +322,7 @@ export default function App() {
               />
             )}
 
-            {hasAccount && newMatchCount > 0 && page !== 'reports' && (
+            {hasAccount && !isAdmin && newMatchCount > 0 && page !== 'reports' && (
               <div
                 role="status"
                 className="mb-6 rounded-[18px] bg-[#FFFBEB] border border-[#F5C518]/60 px-4 py-3 text-sm text-[#333333] flex flex-wrap items-center justify-between gap-3"

@@ -16,6 +16,9 @@ interface NavbarProps {
 // Pages only admins can open.
 export const ADMIN_PAGES: PageId[] = ['register', 'evaluation', 'admin'];
 
+// Pages only for students and guests. Admins run the desk, they don't search for lost items.
+export const USER_ONLY_PAGES: PageId[] = ['search', 'results', 'reports'];
+
 // Every page in the top menu, in order.
 const ALL_NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'search', label: 'Search' },
@@ -42,7 +45,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isAdmin = user.role === 'admin';
   const NAV_ITEMS = ALL_NAV_ITEMS.filter(
     (i) =>
-      (isAdmin || !ADMIN_PAGES.includes(i.id)) && !(user.isGuest && i.id === 'reports'),
+      (isAdmin ? !USER_ONLY_PAGES.includes(i.id) : !ADMIN_PAGES.includes(i.id)) &&
+      !(user.isGuest && i.id === 'reports'),
   );
 
   // Opens a page and closes the phone menu.
@@ -57,7 +61,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Zone 1: Logo — magnifying glass over a tag + wordmark */}
         <button
           type="button"
-          onClick={() => handleSelect('search')}
+          onClick={() => handleSelect(isAdmin ? 'browse' : 'search')}
           className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6C5CE7] rounded-lg"
           aria-label="FindMatch home"
         >
