@@ -106,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Zone 2: Center Navigation Links */}
         <nav
           aria-label="Primary navigation"
-          className={`hidden items-center ${isAdmin ? 'gap-5 min-[1536px]:flex' : user.isGuest ? 'min-[900px]:flex' : 'min-[1024px]:flex'} ${isAdmin ? '' : 'gap-8'}`}
+          className={`hidden items-center gap-8 ${user.isGuest ? 'min-[900px]:flex' : 'min-[1024px]:flex'}`}
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activePage === item.id;
